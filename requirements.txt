@@ -1,4 +1,6 @@
-streamlit
+streamlit>=1.37
+pandas
+plotly
+requests
 supabase
-reportlab
-pypdf
+fpdf2
