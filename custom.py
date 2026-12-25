@@ -737,8 +737,13 @@ def pagina_uscite() -> None:
         col1, col2, col3, col4 = st.columns(4)
         g_inizio = col1.date_input("Inizio", value=date(date.today().year, 1, 1), key="graf_inizio")
         g_fine = col2.date_input("Fine", value=date.today(), key="graf_fine")
-        aggregazione = col3.selectbox("Raggruppa per", ["Giornaliero", "Settimanale", "Mensile", "Annuale"])
-        metrica = col4.selectbox("Dato", ["Km", "D+", "Ore in sella"])
+        # Chiavi stabili: senza, l'identità dei widget dipende dalla
+        # posizione nella pagina e può cambiare tra un rerun e l'altro.
+        aggregazione = col3.selectbox(
+            "Raggruppa per", ["Giornaliero", "Settimanale", "Mensile", "Annuale"],
+            key="graf_aggregazione")
+        metrica = col4.selectbox("Dato", ["Km", "D+", "Ore in sella"],
+                                key="graf_metrica")
         try:
             df_grafico = attivita(g_inizio, g_fine)
         except Exception as errore:
@@ -770,10 +775,12 @@ def pagina_uscite() -> None:
             if st.session_state.get("graf_contesto") != contesto:
                 st.session_state["graf_contesto"] = contesto
                 st.session_state["graf_periodo_selezionato"] = None
+                st.session_state["graf_firma_rerun"] = None
                 st.session_state["graf_versione"] = st.session_state.get("graf_versione", 0) + 1
             selezionato = st.session_state.get("graf_periodo_selezionato")
             if selezionato not in periodi_iso:
                 selezionato = None
+                st.session_state["graf_periodo_selezionato"] = None
 
             # Barra selezionata arancione e piena, le altre blu attenuate.
             colori, opacita, bordi, spessori = [], [], [], []
@@ -788,6 +795,18 @@ def pagina_uscite() -> None:
                     colori.append(COLORE_BLU); opacita.append(0.35)
                     bordi.append(COLORE_BLU); spessori.append(0)
             etichette = [etichetta_periodo(p, aggregazione) for p in aggregato["periodo"]]
+            # Dichiara la selezione anche nella figura (selectedpoints):
+            # se la figura ridisegnata non la contiene, Plotly la cancella
+            # lato browser ed emette un evento vuoto, mentre Streamlit
+            # conserva il punto selezionato: i due stati si rincorrono
+            # a ogni rerun (loop). Con selectedpoints restano allineati.
+            extra_barra = {}
+            if selezionato is not None:
+                extra_barra = dict(
+                    selectedpoints=[periodi_iso.index(selezionato)],
+                    selected=dict(marker=dict(color=COLORE_ARANCIO, opacity=1.0)),
+                    unselected=dict(marker=dict(opacity=0.35)),
+                )
             fig = go.Figure(go.Bar(
                 x=aggregato["periodo"], y=aggregato[metrica],
                 marker=dict(color=colori, opacity=opacita,
@@ -796,6 +815,7 @@ def pagina_uscite() -> None:
                             in zip(periodi_iso, etichette, aggregato["Uscite"])],
                 hovertemplate=("%{customdata[1]}<br>" + metrica + ": %{y:,.2f}"
                                "<br>Uscite: %{customdata[2]}<extra></extra>"),
+                **extra_barra,
             ))
             fig.update_layout(title=f"Andamento {aggregazione.lower()}: {metrica}",
                               xaxis_title="Periodo", yaxis_title=metrica, height=350,
@@ -810,10 +830,21 @@ def pagina_uscite() -> None:
                 on_select="rerun", selection_mode="points", key=chiave_grafico)
             # Se la selezione è cambiata, salvala e ricarica una volta sola:
             # al rerun successivo la barra cliccata viene disegnata evidenziata.
+            # Anti-loop: un evento vuoto NON deseleziona (può essere il
+            # transitorio emesso da Plotly quando la figura viene ridisegnata
+            # con l'evidenziazione; trattarlo come deselezione faceva
+            # oscillare selezione<->vuoto con rerun continui, es. passando
+            # al raggruppamento mensile). Si deseleziona solo col pulsante
+            # "Deseleziona periodo" qui sotto. Inoltre ogni firma di evento
+            # (contesto+periodo) può causare al massimo un rerun.
             nuovo_selezionato = periodo_da_selezione(evento, periodi_iso)
-            if nuovo_selezionato != selezionato:
+            if nuovo_selezionato is not None and nuovo_selezionato != selezionato:
                 st.session_state["graf_periodo_selezionato"] = nuovo_selezionato
-                st.rerun()
+                selezionato = nuovo_selezionato
+                firma = f"{contesto}|{nuovo_selezionato}"
+                if st.session_state.get("graf_firma_rerun") != firma:
+                    st.session_state["graf_firma_rerun"] = firma
+                    st.rerun()
 
             if selezionato is None:
                 st.info("Nessun periodo selezionato: clicca una barra del grafico "
@@ -852,6 +883,7 @@ def pagina_uscite() -> None:
                                  use_container_width=True, hide_index=True)
                 if st.button("✖️ Deseleziona periodo", key="btn_deseleziona_periodo"):
                     st.session_state["graf_periodo_selezionato"] = None
+                    st.session_state["graf_firma_rerun"] = None
                     st.session_state["graf_versione"] = st.session_state.get("graf_versione", 0) + 1
                     st.rerun()
             st.markdown("##### Totali complessivi (tutto l'intervallo sopra)")
