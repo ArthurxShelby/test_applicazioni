@@ -19,6 +19,7 @@ In locale vanno in .streamlit/secrets.toml; su Streamlit Cloud in
 Settings -> Secrets dell'app. Tabella Supabase: manutenzioni_bici,
 la stessa dell'app originale.
 """
+import os
 import xml.sax.saxutils as saxutils
 from datetime import date, timedelta
 
@@ -127,6 +128,12 @@ def applica_tema() -> None:
             background: linear-gradient(90deg, #3b82f6, #f97316) !important;
         }
         hr { border-color: rgba(148,163,184,.18) !important; }
+        /* Foto della bici in dashboard */
+        [data-testid="stImage"] img {
+            border-radius: 16px;
+            border: 1px solid rgba(148,163,184,.25);
+            box-shadow: 0 8px 24px rgba(0,0,0,.30);
+        }
         @media (max-width: 640px) {
             .du-hero h1 { font-size: 1.55rem; }
             .block-container { padding-left: .8rem; padding-right: .8rem; }
@@ -151,6 +158,15 @@ def titolo_sezione(titolo: str, sottotitolo: str = "") -> None:
         f'<div class="du-sezione"><span class="du-titolo">{titolo}</span>{sotto}</div>',
         unsafe_allow_html=True,
     )
+
+
+def mostra_foto_bici() -> None:
+    """Foto della Giant in dashboard; se il file manca, non mostra nulla."""
+    percorso = os.path.join(os.path.dirname(os.path.abspath(__file__)), "TCR.png")
+    if not os.path.exists(percorso):
+        percorso = "TCR.png"
+    if os.path.exists(percorso):
+        st.image(percorso, caption="La mia Giant TCR", width=360)
 
 
 def stile_grafico(fig: go.Figure) -> go.Figure:
@@ -513,7 +529,11 @@ def nome_file_sicuro(titolo: str) -> str:
 # --- Sezioni (ex pagine, ora funzioni nello stesso file) -------------------
 
 def pagina_uscite() -> None:
-    titolo_sezione("🚴 Uscite da Intervals.icu", "panoramica, archivio, grafici e forma")
+    col_titolo, col_foto = st.columns([3, 2])
+    with col_titolo:
+        titolo_sezione("🚴 Uscite da Intervals.icu", "panoramica, archivio, grafici e forma")
+    with col_foto:
+        mostra_foto_bici()
     def totali(df: pd.DataFrame) -> tuple[float, int, float, int]:
         if df.empty:
             return 0.0, 0, 0, 0
@@ -553,7 +573,7 @@ def pagina_uscite() -> None:
         )
 
 
-    # --- 1. Panoramica: cifre chiave 12 settimane, forma, totali -------------
+    # --- 1. Panoramica: totali dal selettore data e forma del giorno ---------
     data_inizio_stat = st.date_input("Conta le uscite dal", value=date(2025, 11, 15), key="inizio_stat")
     try:
         with st.spinner("Sincronizzazione da Intervals.icu..."):
@@ -565,14 +585,11 @@ def pagina_uscite() -> None:
     if df_totale.empty:
         st.info("Nessuna attività trovata da quella data.")
     else:
-        # Cifre chiave delle ultime 12 settimane (84 giorni).
-        titolo_sezione("📊 Ultime 12 settimane", "il blocco di lavoro più recente")
-        if "data" in df_totale.columns:
-            da_12 = date.today() - timedelta(days=83)
-            df_12 = df_totale[df_totale["data"] >= da_12]
-        else:
-            df_12 = df_totale
-        mostra_totali(df_12)
+        # Statistiche totali subito sotto il selettore "Conta le uscite dal":
+        # si riferiscono proprio a quella data, il legame deve essere evidente.
+        titolo_sezione("🏁 Statistiche totali",
+                       f"uscite contate dal {data_inizio_stat.strftime('%d/%m/%Y')}")
+        mostra_totali(df_totale)
 
         # Forma del giorno in evidenza (dettagli completi più sotto).
         titolo_sezione("🎯 Forma del giorno", "CTL · ATL · TSB da Intervals.icu")
@@ -595,9 +612,6 @@ def pagina_uscite() -> None:
         else:
             st.caption("Parametri di forma di oggi non ancora disponibili su Intervals.icu; "
                        "vedi il dettaglio in fondo alla pagina.")
-
-        titolo_sezione("🏁 Statistiche totali", f"dal {data_inizio_stat.strftime('%d/%m/%Y')}")
-        mostra_totali(df_totale)
 
     titolo_sezione("🔧 Manutenzioni bici", "usura componenti e registro interventi")
     try:
