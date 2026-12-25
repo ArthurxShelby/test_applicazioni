@@ -19,6 +19,7 @@ In locale vanno in .streamlit/secrets.toml; su Streamlit Cloud in
 Settings -> Secrets dell'app. Tabella Supabase: manutenzioni_bici,
 la stessa dell'app originale.
 """
+import json
 import os
 import xml.sax.saxutils as saxutils
 from datetime import date, timedelta
@@ -27,6 +28,7 @@ import pandas as pd
 import plotly.graph_objects as go
 import requests
 import streamlit as st
+import streamlit.components.v1 as components
 from supabase import create_client
 
 # --- Tema moderno (layout) ---------------------------------------------------
@@ -507,6 +509,142 @@ def mostra_mappa(lats: list[float], lons: list[float], altezza: int = 500, chiav
                       height=altezza, showlegend=False)
     st.plotly_chart(fig, use_container_width=True,
                     config={"scrollZoom": True, "displaylogo": False})
+
+def mostra_mappa_e_profilo_sincronizzati(punti: list[dict]) -> None:
+    """Mappa + profilo altimetrico sincronizzati in un componente HTML/JS.
+
+    Streamlit/Plotly da soli non permettono la sincronia continua
+    hover-profilo -> marker-mappa senza un rerun a ogni movimento.
+    Qui mappa e profilo vivono nello stesso componente Plotly.js:
+    passando il cursore in QUALSIASI punto del profilo (anche lontano
+    dalla curva, hovermode "x unified" + linea guida verticale) si
+    leggono distanza e quota e il punto corrispondente si evidenzia
+    sul tracciato in mappa, in tempo reale e senza ricaricare la
+    pagina. Funziona anche al contrario (hover sul tracciato) e al
+    click/tocco, utile su telefono.
+    """
+    # Riduce i punti per fluidità mantenendo primo e ultimo.
+    massimo = 2500
+    if len(punti) > massimo:
+        passo = (len(punti) - 1) / (massimo - 1)
+        punti = [punti[round(i * passo)] for i in range(massimo)]
+    dati = json.dumps(punti).replace("</", "<\\/")
+    html = """
+<div style="font-family:system-ui,sans-serif;color:#e5e7eb">
+  <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:6px">
+    <button id="btn-stradale" type="button">Stradale</button>
+    <button id="btn-satellite" type="button">Satellite</button>
+    <span id="lettura" style="font-size:18px;font-weight:700;color:#fff;
+      background:rgba(249,115,22,.25);border:1px solid #f97316;border-radius:8px;
+      padding:4px 12px">Passa sul profilo: distanza e quota qui</span>
+  </div>
+  <div id="mappa" style="width:100%;height:620px"></div>
+  <h3 style="margin:14px 0 2px;color:#f8fafc">⛰️ Profilo altimetrico</h3>
+  <div style="color:#94a3b8;font-size:13px">Quota lungo il percorso — passa o tocca
+    in qualsiasi punto del grafico: la linea guida mostra distanza e quota e il
+    punto si evidenzia sulla mappa.</div>
+  <div id="profilo" style="width:100%;height:300px"></div>
+</div>
+<style>
+  button{background:#1e293b;color:#e5e7eb;border:1px solid #475569;border-radius:8px;
+    padding:6px 14px;cursor:pointer;font-size:14px}
+  button:hover{border-color:#f97316}
+</style>
+<script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
+<script>
+const punti = __DATI__;
+const indici = punti.map((p, i) => i);
+const lettura = document.getElementById('lettura');
+const mappa = document.getElementById('mappa');
+const profilo = document.getElementById('profilo');
+const centro = {
+  lat: punti.reduce((s, p) => s + p.lat, 0) / punti.length,
+  lon: punti.reduce((s, p) => s + p.lon, 0) / punti.length
+};
+Plotly.newPlot(mappa, [
+  {type:'scattermap', mode:'lines', name:'Tracciato',
+   lat:punti.map(p => p.lat), lon:punti.map(p => p.lon),
+   line:{width:4, color:'#f97316'}, customdata:indici,
+   hovertemplate:'%{customdata} · passa sul profilo per distanza e quota<extra></extra>'},
+  {type:'scattermap', mode:'markers', name:'Partenza/Arrivo',
+   lat:[punti[0].lat, punti[punti.length-1].lat],
+   lon:[punti[0].lon, punti[punti.length-1].lon],
+   marker:{size:11, color:['green','red']}, hoverinfo:'skip'},
+  {type:'scattermap', mode:'markers', name:'Punto sul profilo',
+   lat:[punti[0].lat], lon:[punti[0].lon],
+   marker:{size:18, color:'#ffffff', opacity:0.95}, hoverinfo:'skip'},
+  {type:'scattermap', mode:'markers', name:'Punto sul profilo (centro)',
+   lat:[punti[0].lat], lon:[punti[0].lon],
+   marker:{size:11, color:'#3b82f6'}, hoverinfo:'skip'}
+], {
+  map:{style:'open-street-map', center:centro, zoom:11},
+  margin:{l:0, r:0, t:0, b:0}, showlegend:false, paper_bgcolor:'rgba(0,0,0,0)'
+}, {scrollZoom:true, displaylogo:false, responsive:true});
+
+Plotly.newPlot(profilo, [
+  {type:'scatter', mode:'lines', name:'Profilo',
+   x:punti.map(p => p.km), y:punti.map(p => p.quota),
+   fill:'tozeroy', fillcolor:'rgba(249,115,22,.25)',
+   line:{color:'#f97316', width:2}, customdata:indici,
+   hovertemplate:'Distanza %{x:.2f} km<br>Quota %{y:.0f} m<extra></extra>'},
+  {type:'scatter', mode:'markers', name:'Punto selezionato',
+   x:[punti[0].km], y:[punti[0].quota],
+   marker:{size:13, color:'#3b82f6', line:{color:'#ffffff', width:2}},
+   customdata:[0],
+   hovertemplate:'Distanza %{x:.2f} km<br>Quota %{y:.0f} m<extra></extra>'}
+], {
+  // "x unified": il cursore è leggibile in qualsiasi punto del
+  // grafico, anche lontano dalla curva altimetrica.
+  hovermode:'x unified',
+  hoverlabel:{bgcolor:'#0f172a', bordercolor:'#f97316',
+              font:{color:'#ffffff', size:15}},
+  xaxis:{title:'Distanza (km)', color:'#cbd5e1', gridcolor:'rgba(148,163,184,.18)',
+         showspikes:true, spikemode:'across+toaxis', spikesnap:'cursor',
+         spikethickness:2, spikecolor:'#ffffff', spikedash:'solid'},
+  yaxis:{title:'Quota (m)', color:'#cbd5e1', gridcolor:'rgba(148,163,184,.18)',
+         fixedrange:true},
+  margin:{l:55, r:20, t:15, b:45}, showlegend:false,
+  paper_bgcolor:'rgba(0,0,0,0)', plot_bgcolor:'rgba(15,23,42,.35)',
+  shapes:[]
+}, {displaylogo:false, responsive:true});
+
+function evidenzia(i) {
+  if (i === undefined || i === null || !punti[i]) return;
+  const p = punti[i];
+  lettura.textContent = p.km.toFixed(2) + ' km · quota ' + Math.round(p.quota) + ' m';
+  Plotly.restyle(mappa, {lat:[[p.lat]], lon:[[p.lon]]}, [2]);
+  Plotly.restyle(mappa, {lat:[[p.lat]], lon:[[p.lon]]}, [3]);
+  Plotly.restyle(profilo, {x:[[p.km]], y:[[p.quota]], customdata:[[i]]}, [1]);
+  Plotly.relayout(profilo, {shapes:[{
+    type:'line', xref:'x', yref:'paper', x0:p.km, x1:p.km, y0:0, y1:1,
+    line:{color:'#ffffff', width:2}
+  }]});
+}
+function daEvento(evento) {
+  if (!evento || !evento.points || !evento.points.length) return;
+  const punto = evento.points[0];
+  evidenzia(punto.customdata !== undefined ? punto.customdata : punto.pointIndex);
+}
+profilo.on('plotly_hover', daEvento);
+profilo.on('plotly_click', daEvento);
+mappa.on('plotly_hover', daEvento);
+mappa.on('plotly_click', daEvento);
+evidenzia(0);
+
+document.getElementById('btn-stradale').onclick = function() {
+  Plotly.relayout(mappa, {'map.style':'open-street-map', 'map.layers':[]});
+};
+document.getElementById('btn-satellite').onclick = function() {
+  Plotly.relayout(mappa, {'map.style':'white-bg', 'map.layers':[
+    {sourcetype:'raster', below:'traces',
+     source:['https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}']},
+    {sourcetype:'raster', below:'traces',
+     source:['https://services.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}']}
+  ]});
+};
+</script>
+"""
+    components.html(html.replace("__DATI__", dati), height=1030, scrolling=False)
 
 
 def gpx(titolo: str, lats: list[float], lons: list[float]) -> bytes:
@@ -1011,6 +1149,7 @@ def pagina_mappa() -> None:
     distanza_m = tempo_s = dislivello_m = 0.0
     serie_distanza: list = []
     serie_altitudine: list = []
+    serie_coordinate: list = []
     for stream in elenco or []:
         if not isinstance(stream, dict):
             continue
@@ -1023,6 +1162,18 @@ def pagina_mappa() -> None:
         elif stream.get("type") == "altitude" and len(dati) > 1:
             dislivello_m = sum(max(0, dati[i] - dati[i - 1]) for i in range(1, len(dati)))
             serie_altitudine = stream.get("data") or []
+        elif stream.get("type") in ("latlng", "lating"):
+            # Coordinate grezze con gli indici originali, per allinearle
+            # a distanza e quota punto per punto.
+            lat_data = stream.get("data") or []
+            lon_data = stream.get("data2") or []
+            if lon_data and len(lat_data) == len(lon_data):
+                serie_coordinate = list(zip(lat_data, lon_data))
+            else:
+                serie_coordinate = [
+                    (p[0], p[1]) if isinstance(p, (list, tuple)) and len(p) >= 2 else (None, None)
+                    for p in lat_data
+                ]
 
     col1, col2, col3 = st.columns(3)
     col1.metric("Distanza", f"{distanza_m / 1000:.2f} km" if distanza_m else "N/D")
@@ -1030,6 +1181,13 @@ def pagina_mappa() -> None:
     col3.metric("Tempo", secondi_in_hms(tempo_s) if tempo_s else "N/D")
     st.markdown("---")
 
+    # Punti allineati coordinata/distanza/quota per mappa e profilo
+    # sincronizzati: il cursore sul profilo evidenzia il punto in mappa.
+    punti_sincronizzati = [
+        {"lat": float(lat), "lon": float(lon), "km": d / 1000, "quota": float(a)}
+        for (lat, lon), d, a in zip(serie_coordinate, serie_distanza, serie_altitudine)
+        if lat is not None and lon is not None and d is not None and a is not None
+    ]
     if lats and lons:
         st.download_button(
             "📥 Scarica tracciato GPX",
@@ -1037,24 +1195,32 @@ def pagina_mappa() -> None:
             file_name=f"{nome_file_sicuro(titolo)}.gpx",
             mime="application/gpx+xml",
         )
-        mostra_mappa(lats, lons, altezza=750, chiave="pagina_mappa")
+        if len(punti_sincronizzati) > 1:
+            mostra_mappa_e_profilo_sincronizzati(punti_sincronizzati)
+        else:
+            mostra_mappa(lats, lons, altezza=750, chiave="pagina_mappa")
     else:
         st.warning("Nessun punto di coordinate valido trovato in questo tracciato.")
 
     # Profilo altimetrico (se Intervals fornisce quota e distanza).
     punti_profilo = [(d / 1000, a) for d, a in zip(serie_distanza, serie_altitudine)
                      if d is not None and a is not None]
-    if len(punti_profilo) > 1:
+    if len(punti_profilo) > 1 and len(punti_sincronizzati) <= 1:
         titolo_sezione("⛰️ Profilo altimetrico", "quota lungo il percorso")
         fig_profilo = go.Figure(go.Scatter(
             x=[p[0] for p in punti_profilo], y=[p[1] for p in punti_profilo],
             mode="lines", fill="tozeroy", line=dict(color=COLORE_ARANCIO, width=2),
             fillcolor="rgba(249,115,22,.25)",
-            hovertemplate="%{x:.1f} km · %{y:.0f} m<extra></extra>",
+            hovertemplate="Distanza %{x:.2f} km<br>Quota %{y:.0f} m<extra></extra>",
         ))
         fig_profilo.update_layout(xaxis_title="Distanza (km)", yaxis_title="Quota (m)",
                                   height=280, margin=dict(l=20, r=20, t=20, b=20),
-                                  showlegend=False)
+                                  showlegend=False, hovermode="x unified",
+                                  hoverlabel=dict(bgcolor="#0f172a", bordercolor=COLORE_ARANCIO,
+                                                  font=dict(color="#ffffff", size=15)))
+        fig_profilo.update_xaxes(showspikes=True, spikemode="across+toaxis",
+                                 spikesnap="cursor", spikethickness=2,
+                                 spikecolor="#ffffff")
         st.plotly_chart(stile_grafico(fig_profilo), use_container_width=True,
                         config={"displaylogo": False})
 
