@@ -138,13 +138,58 @@ def applica_tema() -> None:
             box-shadow: 0 8px 24px rgba(0,0,0,.30);
         }
         @media (max-width: 768px) {
-            html, body, [data-testid="stAppViewContainer"] { overflow-x: hidden !important; }
+            /* Niente movimento laterale della pagina su smartphone: tutto
+               resta dentro la larghezza dello schermo; solo le tabelle
+               larghe possono scorrere al loro interno. */
+            *, *::before, *::after { box-sizing: border-box !important; }
+            html, body {
+                width: 100% !important; max-width: 100% !important;
+                overflow-x: hidden !important; overscroll-behavior-x: none;
+            }
+            [data-testid="stApp"], [data-testid="stAppViewContainer"],
+            [data-testid="stMain"], .main, section.main {
+                width: 100% !important; max-width: 100% !important;
+                min-width: 0 !important; overflow-x: hidden !important;
+            }
+            .du-hero { max-width: 100% !important; overflow: hidden; }
             .du-hero h1 { font-size: 1.55rem; }
             .du-hero { padding: 1rem; border-radius: 16px; }
             .block-container {
                 padding: 2.6rem .65rem 1.2rem .65rem !important;
-                max-width: 100vw !important;
+                width: 100% !important; max-width: 100% !important;
+                min-width: 0 !important; overflow-x: hidden !important;
             }
+            [data-testid="stVerticalBlock"], [data-testid="stHorizontalBlock"],
+            [data-testid="stElementContainer"], [data-testid="element-container"],
+            [data-testid="stExpander"], [data-testid="stVerticalBlockBorderWrapper"] {
+                max-width: 100% !important; min-width: 0 !important;
+            }
+            /* Tabelle (manutenzioni, elenco periodo): contenute nella
+               pagina, con scorrimento orizzontale solo dentro la tabella. */
+            [data-testid="stDataFrame"], [data-testid="stDataEditor"] {
+                width: 100% !important; max-width: 100% !important;
+                min-width: 0 !important; overflow-x: auto !important;
+                -webkit-overflow-scrolling: touch;
+            }
+            [data-testid="stDataFrame"] > div, [data-testid="stDataEditor"] > div {
+                max-width: 100% !important; min-width: 0 !important;
+            }
+            /* Grafici, mappa (iframe), foto e barre usura dentro schermo */
+            [data-testid="stPlotlyChart"], .js-plotly-plot, .plot-container,
+            [data-testid="stProgress"], iframe, img, table {
+                max-width: 100% !important; min-width: 0 !important;
+            }
+            iframe { width: 100% !important; }
+            [data-testid="stMarkdownContainer"] p,
+            [data-testid="stMarkdownContainer"] h1,
+            [data-testid="stMarkdownContainer"] h2,
+            [data-testid="stMarkdownContainer"] h3,
+            [data-testid="stCaptionContainer"] {
+                overflow-wrap: break-word; word-break: break-word;
+                max-width: 100% !important;
+            }
+            [data-testid="stMetricValue"] { font-size: 1.35rem !important; }
+            [data-testid="stMetricLabel"] p { white-space: normal !important; }
             /* Sidebar chiusa su telefono: resta solo una maniglia piccola e
                discreta in alto a sinistra, sempre toccabile per aprire
                Uscite / Mappa / Esci. Niente striscia laterale che ruba spazio. */
@@ -171,10 +216,53 @@ def applica_tema() -> None:
             [data-testid="stHeader"] { background: transparent !important; }
             /* Colonne e pulsanti leggibili senza scorrimento orizzontale */
             [data-testid="stHorizontalBlock"] { flex-wrap: wrap !important; gap: .45rem !important; }
-            [data-testid="column"] { min-width: 0 !important; }
+            [data-testid="column"], [data-testid="stColumn"] { min-width: 0 !important; }
             .stButton > button, .stDownloadButton > button {
                 min-height: 2.55rem; padding: .4rem .55rem; white-space: normal;
             }
+            /* Calendario Parametri: deve restare una griglia 7 colonne anche
+               su smartphone (intestazioni Lun..Dom e settimane in riga),
+               non impilarsi una cella sotto l'altra. Il selettore colpisce
+               solo le righe con esattamente 7 colonne (intestazioni e
+               settimane del calendario: nessun'altra riga ne ha 7) e la
+               riga di navigazione mese, riconosciuta dai pulsanti. */
+            [data-testid="stHorizontalBlock"]:has(> :nth-child(7):last-child),
+            [data-testid="stHorizontalBlock"]:has(.st-key-param_cal_prec) {
+                flex-wrap: nowrap !important; gap: .22rem !important;
+                width: 100% !important;
+            }
+            [data-testid="stHorizontalBlock"]:has(> :nth-child(7):last-child)
+                > [data-testid="column"],
+            [data-testid="stHorizontalBlock"]:has(> :nth-child(7):last-child)
+                > [data-testid="stColumn"] {
+                flex: 1 1 0 !important; width: calc((100% - 1.32rem) / 7) !important;
+                min-width: 0 !important; max-width: none !important;
+            }
+            [data-testid="stHorizontalBlock"]:has(.st-key-param_cal_prec)
+                > [data-testid="column"],
+            [data-testid="stHorizontalBlock"]:has(.st-key-param_cal_prec)
+                > [data-testid="stColumn"] {
+                min-width: 0 !important;
+            }
+            /* Intestazioni Lun..Dom centrate e piccole */
+            [data-testid="stHorizontalBlock"]:has(> :nth-child(7):last-child) p {
+                text-align: center !important; font-size: .78rem !important;
+                margin: 0 !important; line-height: 1.15 !important;
+            }
+            /* Celle giorno compatte: numero e, se uscita, 🚴km abbreviati */
+            [data-testid="stHorizontalBlock"]:has(> :nth-child(7):last-child)
+                .stButton > button {
+                min-height: 2.7rem !important; width: 100% !important;
+                padding: .22rem .05rem !important; border-radius: 9px !important;
+                font-size: .74rem !important; line-height: 1.18 !important;
+                white-space: pre-line !important; overflow: hidden !important;
+            }
+            [data-testid="stHorizontalBlock"]:has(.st-key-param_cal_prec)
+                .stButton > button {
+                font-size: .8rem !important; padding: .35rem .25rem !important;
+                white-space: nowrap !important;
+            }
+            [data-testid="stExpander"] details > div { padding-left: .45rem !important; padding-right: .45rem !important; }
             [data-testid="stMetric"] { padding: .7rem .75rem; }
             [data-testid="stImage"] img { max-width: 100% !important; height: auto !important; }
         }
@@ -1286,7 +1374,7 @@ def pagina_uscite() -> None:
             a, m = sposta_mese(anno_cal, mese_cal, 1)
             st.session_state["param_cal_mese"] = f"{a:04d}-{m:02d}"
             st.rerun()
-        st.caption("🚴 = giorno con uscita (km del giorno) · 📍 = giorno selezionato · "
+        st.caption("🚴97 = giorno con uscita, 97 km quel giorno · 📍 = giorno selezionato · "
                    "clicca un giorno per vedere i suoi parametri: se c'è un'uscita, "
                    "la pagina Mappa si prepara con quell'uscita senza aprirsi.")
         intestazioni = st.columns(7)
@@ -1301,11 +1389,14 @@ def pagina_uscite() -> None:
                     continue
                 data_cella = date(anno_cal, mese_cal, numero_giorno)
                 voce = uscite_giorno.get(data_cella)
+                # Etichetta corta: su smartphone la cella è stretta, quindi
+                # numero sopra e 🚴km abbreviati sotto (km interi, senza
+                # la parola "km": la spiega la legenda qui sopra).
                 etichetta = str(numero_giorno)
                 if voce:
-                    etichetta = f"🚴 {numero_giorno}\n{voce['km']:.0f} km"
+                    etichetta = f"{numero_giorno}\n🚴{voce['km']:.0f}"
                 if data_cella == giorno:
-                    etichetta = f"📍 {etichetta}"
+                    etichetta = f"📍{etichetta}"
                 if voce:
                     aiuto = (f"{voce['uscite']} uscita/e · {voce['km']:.1f} km · "
                              f"D+ {voce['dplus']:.0f} m")
