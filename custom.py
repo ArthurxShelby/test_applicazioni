@@ -516,8 +516,10 @@ def mostra_mappa_e_profilo_sincronizzati(punti: list[dict]) -> None:
     La mappa usa Leaflet (traccia polyline sempre visibile sopra i tile,
     marker spostato con setLatLng: leggero e fluido). Il profilo usa
     Plotly con hovermode "x unified": passando il cursore in QUALSIASI
-    punto del grafico, anche lontano dalla curva, una sola finestra
-    mostra distanza e quota e il punto si evidenzia sulla mappa.
+    punto del grafico, anche lontano dalla curva, la linea guida segue
+    il cursore e il punto si evidenzia sulla mappa. Distanza e quota si
+    leggono in un unico riquadro fisso in alto a destra sulla mappa
+    (niente tooltip duplicati su profilo o tracciato).
     Aggiornamenti limitati da requestAnimationFrame e solo se il punto
     cambia: niente ridisegni completi, niente rerun Streamlit.
     Funziona anche al contrario (hover sul tracciato) e al tocco.
@@ -535,13 +537,20 @@ def mostra_mappa_e_profilo_sincronizzati(punti: list[dict]) -> None:
     <button id="btn-stradale" type="button" class="attivo">Stradale</button>
     <button id="btn-satellite" type="button">Satellite</button>
     <span style="color:#94a3b8;font-size:13px">Passa sul profilo o sul tracciato:
-      distanza e quota compaiono in una sola finestra.</span>
+      distanza e quota compaiono nel riquadro in alto a destra sulla mappa.</span>
   </div>
-  <div id="mappa" style="width:100%;height:560px;border-radius:12px;z-index:0"></div>
+  <div style="position:relative">
+    <div id="mappa" style="width:100%;height:560px;border-radius:12px;z-index:0"></div>
+    <div id="lettura-cursore" aria-live="polite" style="position:absolute;top:10px;right:10px;z-index:1000;pointer-events:none;background:rgba(15,23,42,.88);border:1px solid #f97316;border-radius:10px;padding:8px 12px;color:#f8fafc;font-size:15px;line-height:1.45;box-shadow:0 2px 10px rgba(0,0,0,.45)">
+      <div>Distanza <strong id="lettura-km">-- km</strong></div>
+      <div>Quota <strong id="lettura-quota">-- m</strong></div>
+    </div>
+  </div>
   <h3 style="margin:14px 0 2px;color:#f8fafc">⛰️ Profilo altimetrico</h3>
   <div style="color:#94a3b8;font-size:13px">Quota lungo il percorso — passa o tocca
-    in qualsiasi punto del grafico: la linea guida mostra distanza e quota e il
-    punto si evidenzia sulla mappa.</div>
+    in qualsiasi punto del grafico: la linea guida segue il cursore, il
+    punto si evidenzia sulla mappa e distanza/quota si leggono nel
+    riquadro in alto a destra sulla mappa.</div>
   <div id="profilo" style="width:100%;height:300px"></div>
 </div>
 <style>
@@ -549,9 +558,10 @@ def mostra_mappa_e_profilo_sincronizzati(punti: list[dict]) -> None:
     padding:6px 14px;cursor:pointer;font-size:14px}
   button:hover{border-color:#f97316}
   button.attivo{border-color:#f97316;color:#fdba74}
-  .leaflet-tooltip{background:#0f172a;color:#ffffff;border:1px solid #f97316;
-    border-radius:8px;font-size:15px;font-weight:600;box-shadow:none}
-  .leaflet-tooltip:before{display:none}
+  /* Niente finestra Plotly sul profilo: la lettura sta solo nel
+     riquadro in alto a destra sulla mappa. Linea guida ed eventi
+     hover restano attivi. */
+  .hoverlayer{display:none}
 </style>
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
@@ -583,10 +593,9 @@ L.circleMarker(coordinate[coordinate.length-1], {radius:7, color:'#ffffff',
   weight:2, fillColor:'red', fillOpacity:1}).addTo(mappa);
 const cursore = L.circleMarker(coordinate[0], {radius:9, color:'#ffffff',
   weight:3, fillColor:'#3b82f6', fillOpacity:1}).addTo(mappa);
-cursore.bindTooltip('', {permanent:false, direction:'top', offset:[0,-10]});
 mappa.fitBounds(tracciato.getBounds(), {padding:[24,24]});
 
-// --- Profilo altimetrico Plotly: una sola finestra informazioni ---
+// --- Profilo altimetrico Plotly: linea guida, lettura sulla mappa ---
 Plotly.newPlot(profilo, [
   {type:'scatter', mode:'lines', name:'Profilo',
    x:punti.map(p => p.km), y:punti.map(p => p.quota),
@@ -598,8 +607,9 @@ Plotly.newPlot(profilo, [
    marker:{size:13, color:'#3b82f6', line:{color:'#ffffff', width:2}},
    customdata:[0], hoverinfo:'skip'}
 ], {
-  // "x unified": leggibile in qualsiasi punto, anche lontano dalla
-  // curva; il marker ha hoverinfo skip, quindi niente doppioni.
+  // "x unified": linea guida leggibile in qualsiasi punto, anche
+  // lontano dalla curva; la finestra Plotly è nascosta via CSS e il
+  // marker ha hoverinfo skip: distanza/quota solo nel riquadro mappa.
   hovermode:'x unified',
   hoverlabel:{bgcolor:'#0f172a', bordercolor:'#f97316',
               font:{color:'#ffffff', size:15}},
@@ -624,8 +634,10 @@ function applicaEvidenziazione() {
   indiceCorrente = i;
   const p = punti[i];
   cursore.setLatLng([p.lat, p.lon]);
-  cursore.setTooltipContent(
-    'Distanza ' + p.km.toFixed(2) + ' km<br>Quota ' + Math.round(p.quota) + ' m');
+  document.getElementById('lettura-km').textContent =
+    p.km.toFixed(2) + ' km';
+  document.getElementById('lettura-quota').textContent =
+    Math.round(p.quota) + ' m';
   Plotly.restyle(profilo, {x:[[p.km]], y:[[p.quota]], customdata:[[i]]}, [1]);
 }
 function evidenzia(i) {
@@ -644,7 +656,7 @@ function daEvento(evento) {
 profilo.on('plotly_hover', daEvento);
 profilo.on('plotly_click', daEvento);
 
-// Hover/tocco sul tracciato: punto più vicino, stessa finestra singola.
+// Hover/tocco sul tracciato: punto più vicino, lettura nel riquadro mappa.
 function puntoPiuVicino(latlng) {
   const cosLat = Math.cos(latlng.lat * Math.PI / 180);
   let migliore = 0, distanzaMinima = Infinity;
@@ -658,11 +670,9 @@ function puntoPiuVicino(latlng) {
 }
 tracciato.on('mousemove', function(e) {
   evidenzia(puntoPiuVicino(e.latlng));
-  cursore.openTooltip();
 });
 tracciato.on('click', function(e) {
   evidenzia(puntoPiuVicino(e.latlng));
-  cursore.openTooltip();
 });
 evidenzia(0);
 
