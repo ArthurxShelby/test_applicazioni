@@ -1,6 +1,6 @@
 """Diario Uscite — versione a file singolo (custom.py).
 
-Contiene Programmazione, Uscite e Mappa, senza alimentazione e senza
+Contiene Uscite e Mappa, senza alimentazione e senza
 import da moduli locali. Navigazione interna dalla barra laterale.
 
 Secrets necessari (mai scriverli nel codice):
@@ -16,10 +16,9 @@ Secrets necessari (mai scriverli nel codice):
     password = "..."
 
 In locale vanno in .streamlit/secrets.toml; su Streamlit Cloud in
-Settings -> Secrets dell'app. Tabelle Supabase: app_data (id=1) e
-manutenzioni_bici, le stesse dell'app originale.
+Settings -> Secrets dell'app. Tabella Supabase: manutenzioni_bici,
+la stessa dell'app originale.
 """
-import datetime
 import xml.sax.saxutils as saxutils
 from datetime import date, timedelta
 
@@ -94,12 +93,77 @@ def login() -> bool:
 # pulsante si imposta quindi una destinazione "in attesa", che main() applica
 # a session_state["sezione"] PRIMA di creare il widget, al rerun successivo.
 
-SEZIONI = ["📋 Programmazione", "🚴 Uscite", "🗺️ Mappa"]
+SEZIONI = ["🚴 Uscite", "🗺️ Mappa"]
 
 
 def vai_a_sezione(sezione: str) -> None:
     """Richiede il passaggio a un'altra sezione al prossimo rerun."""
     st.session_state["sezione_in_attesa"] = sezione
+
+
+# --- Selezione barra nel grafico per periodo --------------------------------
+# Cliccando una barra blu dell'analisi grafica, la barra resta evidenziata e
+# sotto il grafico compaiono i risultati di quel periodo. La selezione
+# arriva dagli eventi Plotly di st.plotly_chart (on_select="rerun").
+
+def fine_periodo(inizio: date, aggregazione: str) -> date:
+    """Ultimo giorno del periodo che inizia in `inizio`."""
+    if aggregazione == "Settimanale":
+        return inizio + timedelta(days=6)
+    if aggregazione == "Mensile":
+        if inizio.month == 12:
+            return date(inizio.year, 12, 31)
+        return date(inizio.year, inizio.month + 1, 1) - timedelta(days=1)
+    if aggregazione == "Annuale":
+        return date(inizio.year, 12, 31)
+    return inizio
+
+
+def etichetta_periodo(inizio: date, aggregazione: str) -> str:
+    """Etichetta leggibile del periodo, es. '05/01/2026 – 11/01/2026'."""
+    fine = fine_periodo(inizio, aggregazione)
+    if fine == inizio:
+        return inizio.strftime("%d/%m/%Y")
+    return f"{inizio.strftime('%d/%m/%Y')} – {fine.strftime('%d/%m/%Y')}"
+
+
+def periodo_da_selezione(evento, periodi_iso: list[str]) -> str | None:
+    """Periodo (ISO) della barra cliccata, o None se nessuna selezione.
+
+    Robusto rispetto alle varianti di formato dell'evento Plotly/Streamlit:
+    prova customdata, poi indice del punto, poi valore x.
+    """
+    if evento is None:
+        return None
+    selezione = getattr(evento, "selection", None)
+    if selezione is None and isinstance(evento, dict):
+        selezione = evento.get("selection")
+    if selezione is None:
+        return None
+    punti = getattr(selezione, "points", None)
+    if punti is None and isinstance(selezione, dict):
+        punti = selezione.get("points")
+    if not punti:
+        return None
+    punto = punti[0]
+    if not isinstance(punto, dict):
+        punto = vars(punto) if hasattr(punto, "__dict__") else {}
+    # 1) customdata: contiene la data ISO di inizio periodo della barra.
+    custom = punto.get("customdata")
+    if isinstance(custom, (list, tuple)):
+        custom = custom[0] if custom else None
+    if custom is not None and str(custom)[:10] in periodi_iso:
+        return str(custom)[:10]
+    # 2) indice del punto nella serie.
+    for chiave in ("point_index", "pointIndex", "point_number", "pointNumber"):
+        indice = punto.get(chiave)
+        if isinstance(indice, int) and 0 <= indice < len(periodi_iso):
+            return periodi_iso[indice]
+    # 3) valore x (data del periodo).
+    x = punto.get("x")
+    if x is not None and str(x)[:10] in periodi_iso:
+        return str(x)[:10]
+    return None
 
 
 # --- Utilità ----------------------------------------------------------------
@@ -229,12 +293,6 @@ def coordinate_gps(elenco_streams: list) -> tuple[list[float], list[float]]:
 # --- Supabase ---------------------------------------------------------------
 
 COLONNE_MANUTENZIONI = ["id", "componente", "data", "km_intervento", "note"]
-COLONNE_PROGRAMMA = [
-    "Settimana", "Giorno", "Esercizio / Nome", "Watt",
-    "RPM", "Serie", "Lavoro (min)", "Recupero (min)",
-]
-
-
 @st.cache_resource
 def client():
     return create_client(str(st.secrets["supabase"]["url"]), str(st.secrets["supabase"]["key"]))
@@ -261,36 +319,6 @@ def aggiungi_manutenzione(componente: str, data_iso: str, km: float, note: str) 
 def elimina_manutenzioni(ids: list) -> None:
     client().table("manutenzioni_bici").delete().in_("id", ids).execute()
 
-
-# --- Programmazione allenamenti (payload JSON in app_data, id=1) ------------
-
-def carica_programma() -> dict:
-    """Restituisce {anno: {mese: DataFrame}}."""
-    risposta = client().table("app_data").select("payload").eq("id", 1).execute()
-    if not risposta.data:
-        return {}
-    payload = risposta.data[0].get("payload") or {}
-    programma = {}
-    for anno, mesi in payload.items():
-        programma[str(anno)] = {}
-        for mese, righe in (mesi or {}).items():
-            df = pd.DataFrame(righe) if isinstance(righe, list) else pd.DataFrame(columns=COLONNE_PROGRAMMA)
-            for colonna in COLONNE_PROGRAMMA:
-                if colonna not in df.columns:
-                    df[colonna] = None
-            programma[str(anno)][mese] = df[COLONNE_PROGRAMMA]
-    return programma
-
-
-def salva_programma(programma: dict) -> None:
-    serializzabile = {
-        anno: {
-            mese: (df.fillna("").to_dict(orient="records") if isinstance(df, pd.DataFrame) else df)
-            for mese, df in mesi.items()
-        }
-        for anno, mesi in programma.items()
-    }
-    client().table("app_data").upsert({"id": 1, "payload": serializzabile}).execute()
 
 # --- Mappa e GPX ------------------------------------------------------------
 
@@ -346,154 +374,6 @@ def nome_file_sicuro(titolo: str) -> str:
     return pulito or "tracciato"
 
 # --- Sezioni (ex pagine, ora funzioni nello stesso file) -------------------
-
-def pagina_programmazione() -> None:
-    st.title("📋 Programmazione allenamenti")
-    MESI = ["Gennaio", "Febbraio", "Marzo", "Aprile", "Maggio", "Giugno",
-            "Luglio", "Agosto", "Settembre", "Ottobre", "Novembre", "Dicembre"]
-
-    # Riferimenti FTP nella barra laterale
-    ftp = st.sidebar.number_input("FTP corrente (W)", min_value=100, max_value=500, value=279, step=1)
-    st.sidebar.markdown(f"**Sweet Spot:** {int(ftp * 0.88)}–{int(ftp * 0.93)} W")
-    st.sidebar.markdown(f"**Soglia Z4:** {int(ftp * 0.91)}–{int(ftp * 1.05)} W")
-
-    col_anno, col_mese = st.columns(2)
-    anno = str(col_anno.number_input("Anno", min_value=2020, max_value=2100,
-                                     value=datetime.date.today().year, step=1))
-    mese = col_mese.selectbox("Mese", MESI, index=datetime.date.today().month - 1)
-
-    if "programma" not in st.session_state:
-        try:
-            st.session_state["programma"] = carica_programma()
-        except Exception as errore:
-            st.error(f"Impossibile leggere la programmazione da Supabase: {errore}")
-            st.stop()
-    programma = st.session_state["programma"]
-    programma.setdefault(anno, {}).setdefault(mese, pd.DataFrame(columns=COLONNE_PROGRAMMA))
-    df_mese = programma[anno][mese]
-
-    st.subheader(f"✍️ {mese} {anno}")
-    modificato = st.data_editor(
-        df_mese,
-        num_rows="dynamic",
-        use_container_width=True,
-        hide_index=True,
-        key=f"editor_{anno}_{mese}_{st.session_state.get('versione_editor', 0)}",
-        column_config={
-            "Watt": st.column_config.NumberColumn("Watt", min_value=0, max_value=1000, step=1),
-            "RPM": st.column_config.NumberColumn("RPM", min_value=0, max_value=200, step=1),
-            "Serie": st.column_config.NumberColumn("Serie", min_value=0, max_value=100, step=1),
-            "Lavoro (min)": st.column_config.NumberColumn("Lavoro (min)", min_value=0, max_value=1440, step=1),
-            "Recupero (min)": st.column_config.NumberColumn("Recupero (min)", min_value=0, max_value=1440, step=1),
-        },
-    )
-    if not modificato.equals(df_mese):
-        programma[anno][mese] = modificato
-        try:
-            salva_programma(programma)
-            st.toast("Programmazione salvata su Supabase", icon="✅")
-        except Exception as errore:
-            st.error(f"Salvataggio non riuscito: {errore}")
-        st.rerun()
-
-    with st.expander("📂 Carica piano da file CSV"):
-        st.write("Colonne attese: " + ", ".join(COLONNE_PROGRAMMA))
-        file_csv = st.file_uploader("File CSV", type=["csv"], key=f"csv_{anno}_{mese}")
-        if file_csv is not None and st.button("Sostituisci il mese con questo CSV"):
-            try:
-                df_csv = pd.read_csv(file_csv, sep=None, engine="python")
-                df_csv.columns = df_csv.columns.str.strip()
-                if "Ripetizioni" in df_csv.columns and "Serie" not in df_csv.columns:
-                    df_csv = df_csv.rename(columns={"Ripetizioni": "Serie"})
-                mancanti = [c for c in COLONNE_PROGRAMMA if c not in df_csv.columns]
-                if mancanti:
-                    st.error(f"Colonne mancanti nel CSV: {mancanti}")
-                else:
-                    programma[anno][mese] = df_csv[COLONNE_PROGRAMMA]
-                    salva_programma(programma)
-                    st.session_state["versione_editor"] = st.session_state.get("versione_editor", 0) + 1
-                    st.success("Piano caricato e salvato.")
-                    st.rerun()
-            except Exception as errore:
-                st.error(f"Errore nella lettura del CSV: {errore}")
-
-    with st.expander("🗑️ Svuota un periodo"):
-        if st.button(f"Svuota {mese} {anno}", type="primary"):
-            programma[anno][mese] = pd.DataFrame(columns=COLONNE_PROGRAMMA)
-            salva_programma(programma)
-            st.session_state["versione_editor"] = st.session_state.get("versione_editor", 0) + 1
-            st.rerun()
-        col_da, col_a = st.columns(2)
-        da = col_da.date_input("Da", value=datetime.date(int(anno), 1, 1))
-        a = col_a.date_input("A", value=datetime.date(int(anno), 12, 31))
-        if st.button("Svuota l'intervallo di mesi selezionato"):
-            if da > a:
-                st.error("La data iniziale è dopo quella finale.")
-            else:
-                for anno_num in range(da.year, a.year + 1):
-                    inizio = da.month - 1 if anno_num == da.year else 0
-                    fine = a.month - 1 if anno_num == a.year else 11
-                    for nome_mese in MESI[inizio:fine + 1]:
-                        if nome_mese in programma.get(str(anno_num), {}):
-                            programma[str(anno_num)][nome_mese] = pd.DataFrame(columns=COLONNE_PROGRAMMA)
-                salva_programma(programma)
-                st.session_state["versione_editor"] = st.session_state.get("versione_editor", 0) + 1
-                st.rerun()
-
-    # Tabella cicli sincronizzata con le prime righe del mese
-    st.markdown("---")
-    st.subheader("📋 Programmazione cicli")
-    struttura = pd.DataFrame([
-        {"Cicli": "I°", "Allenamento": "Soglia", "Tipo": "Soglia Avanzata"},
-        {"Cicli": "", "Allenamento": "Mantenimento", "Tipo": "Rilancio Aerobico"},
-        {"Cicli": "II°", "Allenamento": "Soglia", "Tipo": "Blocco Solido di Soglia"},
-        {"Cicli": "", "Allenamento": "Mantenimento", "Tipo": "Estensione Moderata"},
-        {"Cicli": "III°", "Allenamento": "Soglia", "Tipo": "Intervalli Lineari VO2Max"},
-        {"Cicli": "", "Allenamento": "Mantenimento", "Tipo": "Blocco di tenuta"},
-        {"Cicli": "IV°", "Allenamento": "Richiami Soglia", "Tipo": "Scarico"},
-        {"Cicli": "", "Allenamento": "Richiami Mantenimento", "Tipo": "Scarico"},
-    ])
-    for colonna in ("Watt", "Serie", "Lavoro (min)", "Recupero (min)"):
-        struttura[colonna] = [
-            ("" if i >= len(df_mese) or colonna not in df_mese.columns or pd.isna(df_mese.iloc[i][colonna])
-             else df_mese.iloc[i][colonna])
-            for i in range(len(struttura))
-        ]
-    st.dataframe(struttura, use_container_width=True, hide_index=True)
-
-    if st.button("📥 Genera PDF dei cicli"):
-        from fpdf import FPDF
-
-        pdf = FPDF()
-        pdf.add_page()
-        pdf.set_font("Helvetica", "B", 15)
-        pdf.cell(0, 8, "Programmazione Cicli di Allenamento", new_x="LMARGIN", new_y="NEXT")
-        pdf.set_font("Helvetica", "I", 11)
-        pdf.cell(0, 6, f"Macrociclo: {mese} {anno}", new_x="LMARGIN", new_y="NEXT")
-        pdf.ln(4)
-        intestazioni = ["Cicli", "Allenamento", "Tipo", "Watt", "Serie", "Lavoro", "Recupero"]
-        larghezze = [18, 38, 48, 18, 22, 22, 24]
-        pdf.set_font("Helvetica", "B", 9)
-        pdf.set_fill_color(43, 108, 176)
-        pdf.set_text_color(255, 255, 255)
-        for intestazione, larghezza in zip(intestazioni, larghezze):
-            pdf.cell(larghezza, 8, intestazione, border=1, fill=True, align="C")
-        pdf.ln()
-        pdf.set_font("Helvetica", "", 9)
-        pdf.set_text_color(0, 0, 0)
-        for _, riga in struttura.fillna("").iterrows():
-            valori = [riga["Cicli"], riga["Allenamento"], riga["Tipo"], riga["Watt"],
-                      riga["Serie"], riga["Lavoro (min)"], riga["Recupero (min)"]]
-            for valore, larghezza in zip(valori, larghezze):
-                pdf.cell(larghezza, 7, str(valore), border=1, align="C")
-            pdf.ln()
-        st.download_button(
-            "⬇️ Scarica il PDF",
-            data=bytes(pdf.output()),
-            file_name=f"cicli_allenamento_{mese}_{anno}.pdf",
-            mime="application/pdf",
-        )
-
 
 def pagina_uscite() -> None:
     st.title("🚴 Uscite da Intervals.icu")
@@ -687,11 +567,101 @@ def pagina_uscite() -> None:
             else:
                 df_grafico["periodo"] = df_grafico["istante"].dt.date
                 aggregato = df_grafico.groupby("periodo")[["Km", "D+", "Ore in sella"]].sum().reset_index()
-            fig = go.Figure(go.Bar(x=aggregato["periodo"], y=aggregato[metrica], marker_color="dodgerblue"))
+            aggregato["Uscite"] = aggregato["periodo"].map(
+                df_grafico.groupby("periodo").size()).fillna(0).astype(int)
+            periodi_iso = [p.isoformat() for p in aggregato["periodo"]]
+
+            # Se cambiano intervallo o raggruppamento, la vecchia selezione
+            # non ha più senso: azzerala cambiando chiave al grafico (così
+            # anche la selezione interna di Plotly riparte da zero).
+            contesto = f"{g_inizio}|{g_fine}|{aggregazione}"
+            if st.session_state.get("graf_contesto") != contesto:
+                st.session_state["graf_contesto"] = contesto
+                st.session_state["graf_periodo_selezionato"] = None
+                st.session_state["graf_versione"] = st.session_state.get("graf_versione", 0) + 1
+            selezionato = st.session_state.get("graf_periodo_selezionato")
+            if selezionato not in periodi_iso:
+                selezionato = None
+
+            # Barra selezionata arancione e piena, le altre blu attenuate.
+            colori, opacita, bordi, spessori = [], [], [], []
+            for iso in periodi_iso:
+                if selezionato is None:
+                    colori.append("dodgerblue"); opacita.append(1.0)
+                    bordi.append("dodgerblue"); spessori.append(0)
+                elif iso == selezionato:
+                    colori.append("darkorange"); opacita.append(1.0)
+                    bordi.append("white"); spessori.append(2)
+                else:
+                    colori.append("dodgerblue"); opacita.append(0.35)
+                    bordi.append("dodgerblue"); spessori.append(0)
+            etichette = [etichetta_periodo(p, aggregazione) for p in aggregato["periodo"]]
+            fig = go.Figure(go.Bar(
+                x=aggregato["periodo"], y=aggregato[metrica],
+                marker=dict(color=colori, opacity=opacita,
+                            line=dict(color=bordi, width=spessori)),
+                customdata=[[iso, etichetta, int(uscite)] for iso, etichetta, uscite
+                            in zip(periodi_iso, etichette, aggregato["Uscite"])],
+                hovertemplate=("%{customdata[1]}<br>" + metrica + ": %{y:,.2f}"
+                               "<br>Uscite: %{customdata[2]}<extra></extra>"),
+            ))
             fig.update_layout(title=f"Andamento {aggregazione.lower()}: {metrica}",
                               xaxis_title="Periodo", yaxis_title=metrica, height=350,
-                              margin=dict(l=20, r=20, t=40, b=20))
-            st.plotly_chart(fig, use_container_width=True, config={"displaylogo": False})
+                              margin=dict(l=20, r=20, t=40, b=20),
+                              clickmode="event+select", dragmode=False)
+            st.caption("👆 Clicca su una barra blu per evidenziare quel periodo "
+                       "e vedere i suoi risultati qui sotto.")
+            chiave_grafico = f"grafico_analisi_periodo_{st.session_state.get('graf_versione', 0)}"
+            evento = st.plotly_chart(
+                fig, use_container_width=True, config={"displaylogo": False},
+                on_select="rerun", selection_mode="points", key=chiave_grafico)
+            # Se la selezione è cambiata, salvala e ricarica una volta sola:
+            # al rerun successivo la barra cliccata viene disegnata evidenziata.
+            nuovo_selezionato = periodo_da_selezione(evento, periodi_iso)
+            if nuovo_selezionato != selezionato:
+                st.session_state["graf_periodo_selezionato"] = nuovo_selezionato
+                st.rerun()
+
+            if selezionato is None:
+                st.info("Nessun periodo selezionato: clicca una barra del grafico "
+                        "per vedere uscite, km, dislivello e carico di quel periodo.")
+            else:
+                inizio_sel = date.fromisoformat(selezionato)
+                df_sel = df_grafico[df_grafico["periodo"] == inizio_sel].copy()
+                st.markdown(f"#### 📌 Risultati del periodo: "
+                            f"{etichetta_periodo(inizio_sel, aggregazione)}")
+                colonna_carico = next(
+                    (c for c in ("icu_training_load", "load") if c in df_sel.columns), None)
+                carico = (pd.to_numeric(df_sel[colonna_carico], errors="coerce").fillna(0).sum()
+                          if colonna_carico else None)
+                colonne = st.columns(5 if carico is not None else 4)
+                colonne[0].metric("Uscite", str(len(df_sel)))
+                colonne[1].metric("Km totali", f"{df_sel['Km'].sum():,.2f} km")
+                colonne[2].metric("D+ totale", f"{int(df_sel['D+'].sum()):,} m")
+                colonne[3].metric("Tempo in sella",
+                                  secondi_in_hms(df_sel["moving_time"].sum()))
+                if carico is not None:
+                    colonne[4].metric("Carico (TSS)", f"{carico:,.0f}")
+                if df_sel.empty:
+                    st.info("Nessuna uscita in questo periodo.")
+                else:
+                    elenco = pd.DataFrame({
+                        "Data": [str(v)[:10] for v in df_sel["start_date_local"]],
+                        "Uscita": df_sel["name"].astype(str).values,
+                        "Km": (df_sel["distance"] / 1000).round(2).values,
+                        "D+ (m)": df_sel["total_elevation_gain"].astype(int).values,
+                        "Tempo": [secondi_in_hms(v) for v in df_sel["moving_time"]],
+                    })
+                    if colonna_carico:
+                        elenco["Carico"] = pd.to_numeric(
+                            df_sel[colonna_carico], errors="coerce").fillna(0).round(0).astype(int).values
+                    st.dataframe(elenco.sort_values("Data", ascending=False),
+                                 use_container_width=True, hide_index=True)
+                if st.button("✖️ Deseleziona periodo", key="btn_deseleziona_periodo"):
+                    st.session_state["graf_periodo_selezionato"] = None
+                    st.session_state["graf_versione"] = st.session_state.get("graf_versione", 0) + 1
+                    st.rerun()
+            st.markdown("##### Totali complessivi (tutto l'intervallo sopra)")
             mostra_totali(df_grafico)
 
     # --- 4. Parametri Intervals del giorno ---------------------------------------
@@ -837,7 +807,7 @@ def pagina_mappa() -> None:
 def main() -> None:
     st.set_page_config(page_title="Diario Uscite", page_icon="🚴", layout="wide")
     st.title("🚴 Diario Uscite")
-    st.caption("Programmazione, uscite, mappe e manutenzioni — senza la parte alimentare.")
+    st.caption("Uscite, mappe e manutenzioni — senza la parte alimentare.")
     if not richiedi_configurazione():
         st.stop()
     if not login():
@@ -848,17 +818,19 @@ def main() -> None:
     sezione_in_attesa = st.session_state.pop("sezione_in_attesa", None)
     if sezione_in_attesa in SEZIONI:
         st.session_state["sezione"] = sezione_in_attesa
+    # Sessioni vecchie possono avere in memoria una sezione rimossa
+    # (es. Programmazione): ricadi sulla pagina iniziale, Uscite.
+    if st.session_state.get("sezione") not in SEZIONI:
+        st.session_state["sezione"] = "🚴 Uscite"
     sezione = st.sidebar.radio(
         "Sezione",
         SEZIONI,
         key="sezione",
     )
-    if sezione == "📋 Programmazione":
-        pagina_programmazione()
-    elif sezione == "🚴 Uscite":
-        pagina_uscite()
-    else:
+    if sezione == "🗺️ Mappa":
         pagina_mappa()
+    else:
+        pagina_uscite()
 
 
 if __name__ == "__main__":
