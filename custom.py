@@ -277,24 +277,32 @@ def applica_tema() -> None:
             .du-sezione .du-titolo { font-size: 1.18rem !important; line-height: 1.2 !important; }
             .du-sezione .du-sotto { font-size: .86rem !important; line-height: 1.25 !important; }
 
-            /* Foto bici sotto il titolo: piu piccola, intera e centrata,
-               niente ruota tagliata a destra. */
+            /* Foto bici sotto il titolo: come nella vista che rientrava
+               nei limiti dello smartphone, intera e centrata con margini
+               laterali, generosa ma senza ruote tagliate. */
             .st-key-du_intestazione_uscite [data-testid="stHorizontalBlock"] {
                 flex-direction: column !important; flex-wrap: nowrap !important;
             }
             .st-key-du_intestazione_uscite [data-testid="column"],
             .st-key-du_intestazione_uscite [data-testid="stColumn"] {
                 flex: 1 1 auto !important; width: 100% !important; max-width: 100% !important;
+                min-width: 0 !important; box-sizing: border-box !important;
             }
             .st-key-du_intestazione_uscite [data-testid="stImage"] {
-                width: 82% !important; max-width: 330px !important;
-                margin: .35rem auto 0 auto !important; text-align: center !important;
+                width: calc(100% - .5rem) !important; max-width: 560px !important;
+                margin: .45rem auto 0 auto !important; text-align: center !important;
+                box-sizing: border-box !important; overflow: visible !important;
+            }
+            .st-key-du_intestazione_uscite [data-testid="stImage"] figure,
+            .st-key-du_intestazione_uscite [data-testid="stImage"] > div {
+                width: 100% !important; max-width: 100% !important;
+                margin: 0 auto !important; box-sizing: border-box !important;
             }
             .st-key-du_intestazione_uscite [data-testid="stImage"] img {
                 width: 100% !important; max-width: 100% !important;
-                height: auto !important; max-height: 230px !important;
+                height: auto !important; max-height: none !important;
                 object-fit: contain !important; display: block !important;
-                margin: 0 auto !important;
+                margin: 0 auto !important; box-sizing: border-box !important;
             }
             .st-key-du_intestazione_uscite [data-testid="stImage"] figcaption,
             .st-key-du_intestazione_uscite [data-testid="stCaptionContainer"] {
@@ -1099,7 +1107,7 @@ def nome_file_sicuro(titolo: str) -> str:
 
 def pagina_uscite() -> None:
     # Contenitore con chiave: su smartphone il CSS impila titolo e foto
-    # (foto sotto, a tutta larghezza) invece di schiacciarli affiancati.
+    # (foto sotto, intera e centrata con margini) senza schiacciarli.
     with st.container(key="du_intestazione_uscite"):
         col_titolo, col_foto = st.columns([3, 2])
         with col_titolo:
