@@ -137,9 +137,46 @@ def applica_tema() -> None:
             border: 1px solid rgba(148,163,184,.25);
             box-shadow: 0 8px 24px rgba(0,0,0,.30);
         }
-        @media (max-width: 640px) {
+        @media (max-width: 768px) {
+            html, body, [data-testid="stAppViewContainer"] { overflow-x: hidden !important; }
             .du-hero h1 { font-size: 1.55rem; }
-            .block-container { padding-left: .8rem; padding-right: .8rem; }
+            .du-hero { padding: 1rem; border-radius: 16px; }
+            .block-container {
+                padding: 2.6rem .65rem 1.2rem .65rem !important;
+                max-width: 100vw !important;
+            }
+            /* Sidebar chiusa su telefono: resta solo una maniglia piccola e
+               discreta in alto a sinistra, sempre toccabile per aprire
+               Uscite / Mappa / Esci. Niente striscia laterale che ruba spazio. */
+            [data-testid="stSidebar"][aria-expanded="false"] {
+                min-width: 0 !important; width: 0 !important;
+                transform: translateX(-100%) !important;
+                box-shadow: none !important;
+            }
+            [data-testid="stSidebar"][aria-expanded="true"] {
+                min-width: min(78vw, 300px) !important;
+                width: min(78vw, 300px) !important;
+            }
+            [data-testid="stSidebarCollapsedControl"],
+            [data-testid="collapsedControl"],
+            [data-testid="stExpandSidebarButton"] {
+                top: .45rem !important; left: .45rem !important;
+                width: 2.1rem !important; height: 2.1rem !important;
+                border-radius: 999px !important;
+                background: rgba(15,23,42,.78) !important;
+                color: #f8fafc !important;
+                border: 1px solid rgba(148,163,184,.35) !important;
+                opacity: .92; z-index: 1000001 !important;
+            }
+            [data-testid="stHeader"] { background: transparent !important; }
+            /* Colonne e pulsanti leggibili senza scorrimento orizzontale */
+            [data-testid="stHorizontalBlock"] { flex-wrap: wrap !important; gap: .45rem !important; }
+            [data-testid="column"] { min-width: 0 !important; }
+            .stButton > button, .stDownloadButton > button {
+                min-height: 2.55rem; padding: .4rem .55rem; white-space: normal;
+            }
+            [data-testid="stMetric"] { padding: .7rem .75rem; }
+            [data-testid="stImage"] img { max-width: 100% !important; height: auto !important; }
         }
         </style>
         """,
@@ -1037,7 +1074,7 @@ def pagina_uscite() -> None:
         # posizione nella pagina e può cambiare tra un rerun e l'altro.
         aggregazione = col3.selectbox(
             "Raggruppa per", ["Giornaliero", "Settimanale", "Mensile", "Annuale"],
-            key="graf_aggregazione")
+            index=2, key="graf_aggregazione")
         metrica = col4.selectbox("Dato", ["Km", "D+", "Ore in sella"],
                                 key="graf_metrica")
         try:
@@ -1452,7 +1489,10 @@ def pagina_mappa() -> None:
 # --- Avvio e navigazione interna -------------------------------------------
 
 def main() -> None:
-    st.set_page_config(page_title="Diario Uscite", page_icon="🚴", layout="wide")
+    # "auto": barra laterale aperta su schermi larghi, collassata su
+    # smartphone (resta la maniglia per aprire Uscite / Mappa / Esci).
+    st.set_page_config(page_title="Diario Uscite", page_icon="🚴", layout="wide",
+                       initial_sidebar_state="auto")
     applica_tema()
     intestazione()
     if not richiedi_configurazione():
