@@ -86,6 +86,22 @@ def login() -> bool:
             st.error("Password errata.")
     return False
 
+
+# --- Navigazione tra sezioni ------------------------------------------------
+# Il widget radio della barra laterale ha key="sezione": Streamlit vieta di
+# assegnare st.session_state["sezione"] dopo che il widget è stato creato
+# (StreamlitWidgetAlreadyInstantiatedError). Per cambiare sezione da un
+# pulsante si imposta quindi una destinazione "in attesa", che main() applica
+# a session_state["sezione"] PRIMA di creare il widget, al rerun successivo.
+
+SEZIONI = ["📋 Programmazione", "🚴 Uscite", "🗺️ Mappa"]
+
+
+def vai_a_sezione(sezione: str) -> None:
+    """Richiede il passaggio a un'altra sezione al prossimo rerun."""
+    st.session_state["sezione_in_attesa"] = sezione
+
+
 # --- Utilità ----------------------------------------------------------------
 
 def secondi_in_hms(secondi) -> str:
@@ -626,7 +642,7 @@ def pagina_uscite() -> None:
                             st.session_state["selected_activity_id"] = act_id
                             st.session_state["selected_activity_title"] = titolo
                             st.session_state["selected_activity_date"] = giorno
-                            st.session_state["sezione"] = "🗺️ Mappa"
+                            vai_a_sezione("🗺️ Mappa")
                             st.rerun()
                         with col_c.popover("✏️ Rinomina su Intervals"):
                             nuovo_nome = st.text_input("Nuovo nome", value=titolo, key=f"nome_{act_id}")
@@ -770,7 +786,7 @@ def pagina_mappa() -> None:
         st.warning("Nessuna uscita selezionata: vai alla pagina Uscite, apri l'archivio "
                    "storico e premi «Pagina mappa» sull'uscita che vuoi vedere.")
         if st.button("⬅️ Vai alle Uscite"):
-            st.session_state["sezione"] = "🚴 Uscite"
+            vai_a_sezione("🚴 Uscite")
             st.rerun()
         st.stop()
 
@@ -812,7 +828,7 @@ def pagina_mappa() -> None:
 
     st.markdown("---")
     if st.button("⬅️ Torna alle Uscite"):
-        st.session_state["sezione"] = "🚴 Uscite"
+        vai_a_sezione("🚴 Uscite")
         st.rerun()
 
 
@@ -826,9 +842,15 @@ def main() -> None:
         st.stop()
     if not login():
         st.stop()
+    # Applica l'eventuale cambio sezione richiesto da un pulsante PRIMA di
+    # creare il widget radio: solo in questo momento è lecito scrivere in
+    # session_state["sezione"].
+    sezione_in_attesa = st.session_state.pop("sezione_in_attesa", None)
+    if sezione_in_attesa in SEZIONI:
+        st.session_state["sezione"] = sezione_in_attesa
     sezione = st.sidebar.radio(
         "Sezione",
-        ["📋 Programmazione", "🚴 Uscite", "🗺️ Mappa"],
+        SEZIONI,
         key="sezione",
     )
     if sezione == "📋 Programmazione":
