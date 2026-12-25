@@ -277,7 +277,8 @@ def applica_tema() -> None:
             .du-sezione .du-titolo { font-size: 1.18rem !important; line-height: 1.2 !important; }
             .du-sezione .du-sotto { font-size: .86rem !important; line-height: 1.25 !important; }
 
-            /* Foto bici sotto il titolo, a tutta larghezza */
+            /* Foto bici sotto il titolo: piu piccola, intera e centrata,
+               niente ruota tagliata a destra. */
             .st-key-du_intestazione_uscite [data-testid="stHorizontalBlock"] {
                 flex-direction: column !important; flex-wrap: nowrap !important;
             }
@@ -285,8 +286,20 @@ def applica_tema() -> None:
             .st-key-du_intestazione_uscite [data-testid="stColumn"] {
                 flex: 1 1 auto !important; width: 100% !important; max-width: 100% !important;
             }
+            .st-key-du_intestazione_uscite [data-testid="stImage"] {
+                width: 82% !important; max-width: 330px !important;
+                margin: .35rem auto 0 auto !important; text-align: center !important;
+            }
             .st-key-du_intestazione_uscite [data-testid="stImage"] img {
-                width: 100% !important; max-width: 100% !important; height: auto !important;
+                width: 100% !important; max-width: 100% !important;
+                height: auto !important; max-height: 230px !important;
+                object-fit: contain !important; display: block !important;
+                margin: 0 auto !important;
+            }
+            .st-key-du_intestazione_uscite [data-testid="stImage"] figcaption,
+            .st-key-du_intestazione_uscite [data-testid="stCaptionContainer"] {
+                text-align: center !important; font-size: .9rem !important;
+                color: #cbd5e1 !important; margin-top: .3rem !important;
             }
 
             /* Metriche (totali, forma, risultati periodo): 2 per riga,
@@ -358,7 +371,19 @@ def applica_tema() -> None:
                 border: 1px solid rgba(148,163,184,.28) !important;
                 font-weight: 600 !important; box-shadow: none !important;
             }
-            /* Navigazione mese: frecce leggibili, titolo centrato */
+            /* Navigazione mese: titolo centrato su riga propria, sotto
+               i due pulsanti Prec./Succ. a meta larghezza ciascuno.
+               Niente sovrapposizioni col titolo. */
+            [data-testid="stHorizontalBlock"]:has(.st-key-param_cal_prec) {
+                flex-wrap: wrap !important; gap: .45rem !important;
+            }
+            [data-testid="stHorizontalBlock"]:has(.st-key-param_cal_prec)
+                > [data-testid="column"]:nth-child(2),
+            [data-testid="stHorizontalBlock"]:has(.st-key-param_cal_prec)
+                > [data-testid="stColumn"]:nth-child(2) {
+                order: -1 !important; flex: 1 1 100% !important;
+                width: 100% !important; max-width: 100% !important; min-width: 0 !important;
+            }
             [data-testid="stHorizontalBlock"]:has(.st-key-param_cal_prec)
                 > [data-testid="column"]:nth-child(1),
             [data-testid="stHorizontalBlock"]:has(.st-key-param_cal_prec)
@@ -367,22 +392,40 @@ def applica_tema() -> None:
                 > [data-testid="column"]:nth-child(3),
             [data-testid="stHorizontalBlock"]:has(.st-key-param_cal_prec)
                 > [data-testid="stColumn"]:nth-child(3) {
-                flex: 0 0 27% !important; width: 27% !important; max-width: 27% !important;
-            }
-            [data-testid="stHorizontalBlock"]:has(.st-key-param_cal_prec)
-                > [data-testid="column"]:nth-child(2),
-            [data-testid="stHorizontalBlock"]:has(.st-key-param_cal_prec)
-                > [data-testid="stColumn"]:nth-child(2) {
-                flex: 1 1 auto !important; min-width: 0 !important;
+                flex: 1 1 calc(50% - .45rem) !important;
+                width: calc(50% - .45rem) !important;
+                max-width: calc(50% - .45rem) !important; min-width: 0 !important;
             }
             [data-testid="stHorizontalBlock"]:has(.st-key-param_cal_prec) h4 {
-                text-align: center !important; font-size: 1.02rem !important;
-                margin: .35rem 0 !important; white-space: nowrap !important;
+                text-align: center !important; font-size: 1.12rem !important;
+                margin: .1rem 0 .25rem 0 !important; white-space: normal !important;
+                overflow: visible !important; text-overflow: clip !important;
             }
             [data-testid="stHorizontalBlock"]:has(.st-key-param_cal_prec)
                 .stButton > button {
-                width: 100% !important; font-size: .86rem !important;
-                padding: .38rem .15rem !important;
+                width: 100% !important; font-size: .95rem !important;
+                padding: .42rem .2rem !important; white-space: nowrap !important;
+            }
+            [data-testid="stHorizontalBlock"]:has(.st-key-param_cal_prec)
+                .stButton > button p {
+                white-space: nowrap !important; overflow: visible !important;
+                text-overflow: clip !important; margin: 0 !important;
+            }
+            /* Celle calendario: solo numero giorno, grande e intero.
+               Niente ellissi/troncamento del testo interno al pulsante. */
+            [data-testid="stHorizontalBlock"]:has(> :nth-child(7):last-child)
+                .stButton > button {
+                min-height: 2.65rem !important; padding: .3rem 0 !important;
+                font-size: 1rem !important; line-height: 1.1 !important;
+                white-space: nowrap !important; overflow: visible !important;
+            }
+            [data-testid="stHorizontalBlock"]:has(> :nth-child(7):last-child)
+                .stButton > button p,
+            [data-testid="stHorizontalBlock"]:has(> :nth-child(7):last-child)
+                .stButton > button div {
+                white-space: nowrap !important; overflow: visible !important;
+                text-overflow: clip !important; margin: 0 !important;
+                font-size: 1rem !important; line-height: 1.1 !important;
             }
         }
         </style>
@@ -1447,8 +1490,8 @@ def pagina_uscite() -> None:
         st.markdown(f"**Giorno selezionato: {giorno.strftime('%d/%m/%Y')}**")
 
         # Calendario mensile con i giorni di uscita marcati: i giorni con
-        # uscite (dai dati Intervals già caricati) sono pulsanti con 🚴 e
-        # km; cliccandone uno si seleziona quel giorno e, se c'è un'uscita,
+        # uscite (dai dati Intervals già caricati) sono pulsanti arancioni
+        # col solo numero del giorno; cliccandone uno si seleziona quel giorno e, se c'è un'uscita,
         # la pagina Mappa viene preparata con quell'uscita senza aprirsi.
         if "param_cal_mese" not in st.session_state:
             st.session_state["param_cal_mese"] = f"{giorno.year:04d}-{giorno.month:02d}"
@@ -1512,20 +1555,18 @@ def pagina_uscite() -> None:
             unsafe_allow_html=True)
 
         col_prec, col_titolo_cal, col_succ = st.columns([1, 3, 1])
-        if col_prec.button("⬅️ Prec.", key="param_cal_prec"):
+        if col_prec.button("⬅️ Mese prec.", key="param_cal_prec"):
             a, m = sposta_mese(anno_cal, mese_cal, -1)
             st.session_state["param_cal_mese"] = f"{a:04d}-{m:02d}"
             st.rerun()
         col_titolo_cal.markdown(
             f"#### 📅 {NOMI_MESI[mese_cal - 1]} {anno_cal}")
-        if col_succ.button("Succ. ➡️", key="param_cal_succ"):
+        if col_succ.button("Mese succ. ➡️", key="param_cal_succ"):
             a, m = sposta_mese(anno_cal, mese_cal, 1)
             st.session_state["param_cal_mese"] = f"{a:04d}-{m:02d}"
             st.rerun()
-        st.caption("🟧 giorno arancione = uscita (km sotto il numero) · "
-                   "🟦 blu con bordo = giorno selezionato · "
-                   "clicca un giorno per i suoi parametri: se c'è un'uscita, "
-                   "la pagina Mappa si prepara con quell'uscita senza aprirsi.")
+        st.caption("🟧 Uscita · 🟦 Giorno selezionato. "
+                   "Tocca un giorno: vedi i parametri e la Mappa si prepara.")
         intestazioni = st.columns(7)
         for colonna, nome_giorno in zip(
                 intestazioni, ["Lun", "Mar", "Mer", "Gio", "Ven", "Sab", "Dom"]):
@@ -1538,15 +1579,11 @@ def pagina_uscite() -> None:
                     continue
                 data_cella = date(anno_cal, mese_cal, numero_giorno)
                 voce = uscite_giorno.get(data_cella)
-                # Etichetta semplice e leggibile anche nella cella stretta
-                # dello smartphone: numero sopra, km interi sotto. Niente
-                # emoji ciclista (diventava un puntino illeggibile):
-                # l'uscita la evidenzia lo sfondo arancione del pulsante.
+                # Etichetta: solo il numero del giorno, ben leggibile anche
+                # nella cella stretta dello smartphone. L'uscita la evidenzia
+                # lo sfondo arancione, il selezionato lo sfondo blu col bordo;
+                # km e D+ restano nel tooltip e nel riepilogo sotto.
                 etichetta = str(numero_giorno)
-                if voce:
-                    etichetta = f"{numero_giorno}\n{voce['km']:.0f}km"
-                if data_cella == giorno:
-                    etichetta = f"📍{etichetta}"
                 if voce:
                     aiuto = (f"{voce['uscite']} uscita/e · {voce['km']:.1f} km · "
                              f"D+ {voce['dplus']:.0f} m")
@@ -1565,6 +1602,14 @@ def pagina_uscite() -> None:
         totale_mese_uscite = sum(v["uscite"] for v in uscite_giorno.values())
         st.caption(f"Nel mese: {totale_mese_uscite} uscite · {totale_mese_km:.1f} km · "
                    f"{len(uscite_giorno)} giorni in bici.")
+        voce_selezionata = uscite_giorno.get(giorno)
+        if voce_selezionata:
+            st.caption(f"Giorno selezionato {giorno.strftime('%d/%m/%Y')}: "
+                       f"{voce_selezionata['uscite']} uscita/e · "
+                       f"{voce_selezionata['km']:.1f} km · "
+                       f"D+ {voce_selezionata['dplus']:.0f} m.")
+        elif inizio_mese <= giorno <= fine_mese:
+            st.caption(f"Giorno selezionato {giorno.strftime('%d/%m/%Y')}: nessuna uscita.")
         try:
             df_giorno = attivita(giorno, giorno)
             dati_wellness = wellness(giorno)
