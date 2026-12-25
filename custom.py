@@ -28,6 +28,143 @@ import requests
 import streamlit as st
 from supabase import create_client
 
+# --- Tema moderno (layout) ---------------------------------------------------
+# Palette: fondo blu notte, schede semitrasparenti, accento arancione
+# (stesso colore della barra selezionata nel grafico) e blu per i dati.
+# Streamlit non permette un layout libero come HTML/CSS puro: qui si
+# approssima la proposta con CSS mirato su metriche, schede, pulsanti,
+# barra laterale ed expander, senza toccare le funzioni.
+
+COLORE_BLU = "#3b82f6"
+COLORE_ARANCIO = "#f97316"
+COLORE_TESTO = "#e5e7eb"
+COLORE_TESTO_TENUE = "#94a3b8"
+
+
+def applica_tema() -> None:
+    st.markdown(
+        """
+        <style>
+        .stApp {
+            background: radial-gradient(1200px 600px at 20% -10%, #1e3a5f 0%, #0b1220 55%)
+                        fixed, #0b1220;
+            color: #e5e7eb;
+        }
+        .block-container { padding-top: 1.2rem; padding-bottom: 3rem; max-width: 1280px; }
+        h1, h2, h3, h4, h5 { color: #f8fafc !important; letter-spacing: .2px; }
+        .stCaption, [data-testid="stCaptionContainer"] { color: #94a3b8 !important; }
+
+        /* Intestazione principale */
+        .du-hero {
+            background: linear-gradient(120deg, rgba(59,130,246,.28), rgba(249,115,22,.22));
+            border: 1px solid rgba(148,163,184,.25);
+            border-radius: 20px;
+            padding: 1.1rem 1.4rem;
+            margin-bottom: 1.1rem;
+        }
+        .du-hero h1 { margin: 0; font-size: 2rem; }
+        .du-hero p { margin: .25rem 0 0; color: #cbd5e1; }
+
+        /* Titoli di sezione */
+        .du-sezione {
+            display: flex; align-items: baseline; gap: .6rem;
+            margin: 1.4rem 0 .6rem;
+        }
+        .du-sezione .du-titolo { font-size: 1.25rem; font-weight: 700; color: #f8fafc; }
+        .du-sezione .du-sotto { color: #94a3b8; font-size: .9rem; }
+
+        /* Schede metriche */
+        [data-testid="stMetric"] {
+            background: rgba(15,23,42,.72);
+            border: 1px solid rgba(148,163,184,.22);
+            border-radius: 16px;
+            padding: .85rem 1rem;
+            box-shadow: 0 8px 24px rgba(0,0,0,.25);
+        }
+        [data-testid="stMetricLabel"] { color: #94a3b8 !important; }
+        [data-testid="stMetricValue"] { color: #f8fafc !important; font-weight: 750; }
+        [data-testid="stMetricDelta"] { color: #fb923c !important; }
+
+        /* Contenitori con bordo (schede uscita) ed expander */
+        [data-testid="stExpander"], [data-testid="stVerticalBlockBorderWrapper"] {
+            background: rgba(15,23,42,.55);
+            border: 1px solid rgba(148,163,184,.20) !important;
+            border-radius: 16px !important;
+        }
+        [data-testid="stExpander"] summary { font-weight: 650; color: #f1f5f9; }
+
+        /* Pulsanti */
+        .stButton > button, .stDownloadButton > button, .stFormSubmitButton > button {
+            background: linear-gradient(120deg, #f97316, #ea580c);
+            color: #fff7ed; border: none; border-radius: 12px;
+            font-weight: 650; padding: .45rem 1rem;
+        }
+        .stButton > button:hover, .stDownloadButton > button:hover,
+        .stFormSubmitButton > button:hover {
+            background: linear-gradient(120deg, #fb923c, #f97316); color: #fff;
+        }
+
+        /* Barra laterale */
+        [data-testid="stSidebar"] {
+            background: rgba(2,6,23,.92);
+            border-right: 1px solid rgba(148,163,184,.18);
+        }
+        [data-testid="stSidebar"] .du-brand {
+            font-size: 1.3rem; font-weight: 800; color: #f8fafc; margin-bottom: .2rem;
+        }
+        [data-testid="stSidebar"] .du-brand-sub { color: #94a3b8; font-size: .85rem; }
+
+        /* Campi di input e tabelle */
+        [data-baseweb="input"], [data-baseweb="select"] > div {
+            background: rgba(15,23,42,.85) !important;
+            border-radius: 10px !important;
+        }
+        [data-testid="stDataFrame"], [data-testid="stDataEditor"] {
+            border-radius: 14px; overflow: hidden;
+            border: 1px solid rgba(148,163,184,.20);
+        }
+        [data-testid="stProgress"] > div > div > div {
+            background: linear-gradient(90deg, #3b82f6, #f97316) !important;
+        }
+        hr { border-color: rgba(148,163,184,.18) !important; }
+        @media (max-width: 640px) {
+            .du-hero h1 { font-size: 1.55rem; }
+            .block-container { padding-left: .8rem; padding-right: .8rem; }
+        }
+        </style>
+        """,
+        unsafe_allow_html=True,
+    )
+
+
+def intestazione() -> None:
+    st.markdown(
+        '<div class="du-hero"><h1>🚴 Diario Uscite</h1>'
+        "<p>Uscite, forma, manutenzioni e mappe — senza la parte alimentare.</p></div>",
+        unsafe_allow_html=True,
+    )
+
+
+def titolo_sezione(titolo: str, sottotitolo: str = "") -> None:
+    sotto = f'<span class="du-sotto">{sottotitolo}</span>' if sottotitolo else ""
+    st.markdown(
+        f'<div class="du-sezione"><span class="du-titolo">{titolo}</span>{sotto}</div>',
+        unsafe_allow_html=True,
+    )
+
+
+def stile_grafico(fig: go.Figure) -> go.Figure:
+    """Sfondo trasparente e testi chiari, coerenti col tema scuro."""
+    fig.update_layout(
+        paper_bgcolor="rgba(0,0,0,0)",
+        plot_bgcolor="rgba(0,0,0,0)",
+        font=dict(color=COLORE_TESTO),
+    )
+    fig.update_xaxes(gridcolor="rgba(148,163,184,.15)", zerolinecolor="rgba(148,163,184,.25)")
+    fig.update_yaxes(gridcolor="rgba(148,163,184,.15)", zerolinecolor="rgba(148,163,184,.25)")
+    return fig
+
+
 # --- Configurazione e login -------------------------------------------------
 
 SECRETS_ATTESI = {
@@ -335,7 +472,7 @@ def mostra_mappa(lats: list[float], lons: list[float], altezza: int = 500, chiav
     )
     fig = go.Figure()
     fig.add_trace(go.Scattermap(lat=lats, lon=lons, mode="lines",
-                                line=dict(width=4, color="dodgerblue"), name="Tracciato"))
+                                line=dict(width=4, color=COLORE_ARANCIO), name="Tracciato"))
     fig.add_trace(go.Scattermap(lat=[lats[0], lats[-1]], lon=[lons[0], lons[-1]], mode="markers",
                                 marker=dict(size=11, color=["green", "red"]),
                                 text=["Partenza", "Arrivo"], name="Marker"))
@@ -376,7 +513,7 @@ def nome_file_sicuro(titolo: str) -> str:
 # --- Sezioni (ex pagine, ora funzioni nello stesso file) -------------------
 
 def pagina_uscite() -> None:
-    st.title("🚴 Uscite da Intervals.icu")
+    titolo_sezione("🚴 Uscite da Intervals.icu", "panoramica, archivio, grafici e forma")
     def totali(df: pd.DataFrame) -> tuple[float, int, float, int]:
         if df.empty:
             return 0.0, 0, 0, 0
@@ -416,8 +553,7 @@ def pagina_uscite() -> None:
         )
 
 
-    # --- 1. Statistiche totali e manutenzioni -----------------------------------
-    st.subheader("📊 Statistiche totali")
+    # --- 1. Panoramica: cifre chiave 12 settimane, forma, totali -------------
     data_inizio_stat = st.date_input("Conta le uscite dal", value=date(2025, 11, 15), key="inizio_stat")
     try:
         with st.spinner("Sincronizzazione da Intervals.icu..."):
@@ -429,9 +565,41 @@ def pagina_uscite() -> None:
     if df_totale.empty:
         st.info("Nessuna attività trovata da quella data.")
     else:
+        # Cifre chiave delle ultime 12 settimane (84 giorni).
+        titolo_sezione("📊 Ultime 12 settimane", "il blocco di lavoro più recente")
+        if "data" in df_totale.columns:
+            da_12 = date.today() - timedelta(days=83)
+            df_12 = df_totale[df_totale["data"] >= da_12]
+        else:
+            df_12 = df_totale
+        mostra_totali(df_12)
+
+        # Forma del giorno in evidenza (dettagli completi più sotto).
+        titolo_sezione("🎯 Forma del giorno", "CTL · ATL · TSB da Intervals.icu")
+        try:
+            w_oggi = wellness(date.today())
+        except Exception:
+            w_oggi = {}
+        ctl_oggi = numero(w_oggi.get("ctl"))
+        atl_oggi = numero(w_oggi.get("atl"))
+        tsb_oggi = ctl_oggi - atl_oggi
+        if ctl_oggi or atl_oggi:
+            lettura = ("riposato" if tsb_oggi > 5 else
+                       "in equilibrio" if tsb_oggi >= -10 else
+                       "sotto carico" if tsb_oggi >= -30 else "carico molto alto")
+            c1, c2, c3, c4 = st.columns(4)
+            c1.metric("Fitness (CTL)", f"{ctl_oggi:.0f}", help="Forma di fondo, media 42 giorni.")
+            c2.metric("Fatica (ATL)", f"{atl_oggi:.0f}", help="Fatica recente, media 7 giorni.")
+            c3.metric("Form (TSB)", f"{tsb_oggi:+.0f}", help="CTL − ATL: positivo = riposato.")
+            c4.metric("Lettura", lettura)
+        else:
+            st.caption("Parametri di forma di oggi non ancora disponibili su Intervals.icu; "
+                       "vedi il dettaglio in fondo alla pagina.")
+
+        titolo_sezione("🏁 Statistiche totali", f"dal {data_inizio_stat.strftime('%d/%m/%Y')}")
         mostra_totali(df_totale)
 
-    st.markdown("##### 🔧 Registro manutenzioni bici")
+    titolo_sezione("🔧 Manutenzioni bici", "usura componenti e registro interventi")
     try:
         df_manutenzioni = carica_manutenzioni()
     except Exception as errore:
@@ -457,6 +625,28 @@ def pagina_uscite() -> None:
                 st.success("Manutenzioni eliminate.")
                 st.rerun()
             st.warning("Nessuna riga selezionata.")
+
+        # Barra di usura per componente: km percorsi dall'ultimo intervento
+        # rispetto a una soglia indicativa di controllo/sostituzione.
+        soglie_km = {"Cambio Catena": 3000, "Cambio Pastiglie": 5000,
+                     "Copertoni": 6000, "Altro": 3000}
+        km_registrati = (round(df_totale["distance"].sum() / 1000, 2)
+                         if not df_totale.empty else 0.0)
+        if km_registrati:
+            st.markdown("##### Usura dall'ultimo intervento")
+            ultimi = (df_manutenzioni.sort_values("data")
+                      .groupby("componente", as_index=False).last())
+            colonne_usura = st.columns(max(1, min(4, len(ultimi))))
+            for indice, (_, riga) in enumerate(ultimi.iterrows()):
+                componente_u = str(riga["componente"])
+                soglia = soglie_km.get(componente_u, 3000)
+                km_da = max(0.0, km_registrati - numero(riga["km_intervento"]))
+                quota = min(1.0, km_da / soglia) if soglia else 0.0
+                with colonne_usura[indice % len(colonne_usura)]:
+                    st.markdown(f"**{componente_u}**")
+                    st.progress(quota)
+                    st.caption(f"{km_da:,.0f} km dall'ultimo intervento "
+                               f"(soglia indicativa {soglia:,} km)")
     else:
         st.info("Nessuna manutenzione registrata.")
 
@@ -483,6 +673,7 @@ def pagina_uscite() -> None:
 
     # --- 2. Archivio storico ------------------------------------------------------
     st.markdown("---")
+    titolo_sezione("🔍 Archivio uscite", "ricerca, mappa, rinomina e GPX")
     with st.expander("🔍 Archivio storico (periodo, data singola, ricerca per nome)"):
         col1, col2 = st.columns(2)
         inizio = col1.date_input("Data inizio", value=date(date.today().year, 1, 1), key="arch_inizio")
@@ -541,7 +732,8 @@ def pagina_uscite() -> None:
 
     # --- 3. Grafici per periodo ---------------------------------------------------
     st.markdown("---")
-    with st.expander("📈 Analisi grafica per periodo"):
+    titolo_sezione("📈 Analisi grafica per periodo", "clicca una barra per i risultati")
+    with st.expander("📈 Analisi grafica per periodo", expanded=True):
         col1, col2, col3, col4 = st.columns(4)
         g_inizio = col1.date_input("Inizio", value=date(date.today().year, 1, 1), key="graf_inizio")
         g_fine = col2.date_input("Fine", value=date.today(), key="graf_fine")
@@ -587,14 +779,14 @@ def pagina_uscite() -> None:
             colori, opacita, bordi, spessori = [], [], [], []
             for iso in periodi_iso:
                 if selezionato is None:
-                    colori.append("dodgerblue"); opacita.append(1.0)
-                    bordi.append("dodgerblue"); spessori.append(0)
+                    colori.append(COLORE_BLU); opacita.append(1.0)
+                    bordi.append(COLORE_BLU); spessori.append(0)
                 elif iso == selezionato:
-                    colori.append("darkorange"); opacita.append(1.0)
+                    colori.append(COLORE_ARANCIO); opacita.append(1.0)
                     bordi.append("white"); spessori.append(2)
                 else:
-                    colori.append("dodgerblue"); opacita.append(0.35)
-                    bordi.append("dodgerblue"); spessori.append(0)
+                    colori.append(COLORE_BLU); opacita.append(0.35)
+                    bordi.append(COLORE_BLU); spessori.append(0)
             etichette = [etichetta_periodo(p, aggregazione) for p in aggregato["periodo"]]
             fig = go.Figure(go.Bar(
                 x=aggregato["periodo"], y=aggregato[metrica],
@@ -609,6 +801,7 @@ def pagina_uscite() -> None:
                               xaxis_title="Periodo", yaxis_title=metrica, height=350,
                               margin=dict(l=20, r=20, t=40, b=20),
                               clickmode="event+select", dragmode=False)
+            stile_grafico(fig)
             st.caption("👆 Clicca su una barra blu per evidenziare quel periodo "
                        "e vedere i suoi risultati qui sotto.")
             chiave_grafico = f"grafico_analisi_periodo_{st.session_state.get('graf_versione', 0)}"
@@ -666,6 +859,7 @@ def pagina_uscite() -> None:
 
     # --- 4. Parametri Intervals del giorno ---------------------------------------
     st.markdown("---")
+    titolo_sezione("🎯 Parametri Intervals del giorno", "dettaglio completo")
     with st.expander("🎯 Parametri Intervals del giorno", expanded=True):
         giorno = st.date_input("Giorno", value=date.today(), key="giorno_parametri")
         try:
@@ -707,13 +901,13 @@ def pagina_uscite() -> None:
                 gauge={"axis": {"range": [minimo, massimo]}, "bar": {"color": colore}},
             ))
             fig.update_layout(height=220, margin=dict(l=20, r=20, t=50, b=10))
-            return fig
+            return stile_grafico(fig)
 
         st.markdown("### Carico e forma")
         col1, col2, col3 = st.columns(3)
-        col1.plotly_chart(indicatore("Fitness (CTL)", ctl, 150, "royalblue"),
+        col1.plotly_chart(indicatore("Fitness (CTL)", ctl, 150, COLORE_BLU),
                           use_container_width=True, config={"displaylogo": False})
-        col2.plotly_chart(indicatore("Fatigue (ATL)", atl, 150, "darkorange"),
+        col2.plotly_chart(indicatore("Fatigue (ATL)", atl, 150, COLORE_ARANCIO),
                           use_container_width=True, config={"displaylogo": False})
         col3.plotly_chart(indicatore("Form (TSB)", tsb, 50, "forestgreen" if -30 <= tsb <= -10 else "crimson",
                                      minimo=-50),
@@ -723,7 +917,7 @@ def pagina_uscite() -> None:
 
         st.markdown("### Intensità della sessione")
         col1, col2, col3 = st.columns(3)
-        col1.plotly_chart(indicatore("Load / TSS", load, 400, "dodgerblue"),
+        col1.plotly_chart(indicatore("Load / TSS", load, 400, COLORE_BLU),
                           use_container_width=True, config={"displaylogo": False})
         col2.plotly_chart(indicatore("Intensity Factor (IF)", intensita, 1.3, "purple", formato=".2f"),
                           use_container_width=True, config={"displaylogo": False})
@@ -751,6 +945,7 @@ def pagina_mappa() -> None:
     activity_id = st.session_state.get("selected_activity_id")
     titolo = st.session_state.get("selected_activity_title", "Dettaglio tracciato")
     giorno = st.session_state.get("selected_activity_date", "")
+    titolo_sezione(f"🗺️ {titolo}", giorno)
 
     if not activity_id:
         st.warning("Nessuna uscita selezionata: vai alla pagina Uscite, apri l'archivio "
@@ -768,16 +963,20 @@ def pagina_mappa() -> None:
 
     lats, lons = coordinate_gps(elenco)
     distanza_m = tempo_s = dislivello_m = 0.0
+    serie_distanza: list = []
+    serie_altitudine: list = []
     for stream in elenco or []:
         if not isinstance(stream, dict):
             continue
         dati = [v for v in (stream.get("data") or []) if v is not None]
         if stream.get("type") == "distance" and dati:
             distanza_m = max(dati)
+            serie_distanza = stream.get("data") or []
         elif stream.get("type") == "time" and dati:
             tempo_s = max(dati)
         elif stream.get("type") == "altitude" and len(dati) > 1:
             dislivello_m = sum(max(0, dati[i] - dati[i - 1]) for i in range(1, len(dati)))
+            serie_altitudine = stream.get("data") or []
 
     col1, col2, col3 = st.columns(3)
     col1.metric("Distanza", f"{distanza_m / 1000:.2f} km" if distanza_m else "N/D")
@@ -796,6 +995,23 @@ def pagina_mappa() -> None:
     else:
         st.warning("Nessun punto di coordinate valido trovato in questo tracciato.")
 
+    # Profilo altimetrico (se Intervals fornisce quota e distanza).
+    punti_profilo = [(d / 1000, a) for d, a in zip(serie_distanza, serie_altitudine)
+                     if d is not None and a is not None]
+    if len(punti_profilo) > 1:
+        titolo_sezione("⛰️ Profilo altimetrico", "quota lungo il percorso")
+        fig_profilo = go.Figure(go.Scatter(
+            x=[p[0] for p in punti_profilo], y=[p[1] for p in punti_profilo],
+            mode="lines", fill="tozeroy", line=dict(color=COLORE_ARANCIO, width=2),
+            fillcolor="rgba(249,115,22,.25)",
+            hovertemplate="%{x:.1f} km · %{y:.0f} m<extra></extra>",
+        ))
+        fig_profilo.update_layout(xaxis_title="Distanza (km)", yaxis_title="Quota (m)",
+                                  height=280, margin=dict(l=20, r=20, t=20, b=20),
+                                  showlegend=False)
+        st.plotly_chart(stile_grafico(fig_profilo), use_container_width=True,
+                        config={"displaylogo": False})
+
     st.markdown("---")
     if st.button("⬅️ Torna alle Uscite"):
         vai_a_sezione("🚴 Uscite")
@@ -806,8 +1022,8 @@ def pagina_mappa() -> None:
 
 def main() -> None:
     st.set_page_config(page_title="Diario Uscite", page_icon="🚴", layout="wide")
-    st.title("🚴 Diario Uscite")
-    st.caption("Uscite, mappe e manutenzioni — senza la parte alimentare.")
+    applica_tema()
+    intestazione()
     if not richiedi_configurazione():
         st.stop()
     if not login():
@@ -822,6 +1038,11 @@ def main() -> None:
     # (es. Programmazione): ricadi sulla pagina iniziale, Uscite.
     if st.session_state.get("sezione") not in SEZIONI:
         st.session_state["sezione"] = "🚴 Uscite"
+    with st.sidebar:
+        st.markdown('<div class="du-brand">🚴 Diario Uscite</div>'
+                    '<div class="du-brand-sub">Trieste · Carso · Intervals.icu</div>',
+                    unsafe_allow_html=True)
+        st.markdown("---")
     sezione = st.sidebar.radio(
         "Sezione",
         SEZIONI,
