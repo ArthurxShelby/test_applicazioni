@@ -539,6 +539,19 @@ def mostra_mappa_e_profilo_sincronizzati(punti: list[dict]) -> None:
         quota_precedente = quota
         punti_con_dplus.append({**punto, "dplus": round(dplus_cumulato, 1)})
     punti = punti_con_dplus
+    # Range assi calcolati UNA volta sui punti completi, prima della
+    # riduzione: la striscia altimetrica deve restare perfettamente
+    # ferma mentre il cursore si sposta. Senza range fissi Plotly
+    # ricalcola autorange e margini a ogni restyle del marker, e il
+    # grafico "fluttua" sotto il cursore. Piccolo padding ai bordi.
+    km_valori = [float(p["km"]) for p in punti]
+    quota_valori = [float(p["quota"]) for p in punti]
+    km_min, km_max = min(km_valori), max(km_valori)
+    quota_min, quota_max = min(quota_valori), max(quota_valori)
+    pad_km = max(0.1, (km_max - km_min) * 0.02)
+    pad_quota = max(10.0, (quota_max - quota_min) * 0.08)
+    range_x = [round(km_min - pad_km, 3), round(km_max + pad_km, 3)]
+    range_y = [round(quota_min - pad_quota, 1), round(quota_max + pad_quota, 1)]
     # Riduce i punti per fluidità mantenendo primo e ultimo.
     massimo = 1500
     if len(punti) > massimo:
@@ -576,6 +589,10 @@ def mostra_mappa_e_profilo_sincronizzati(punti: list[dict]) -> None:
      riquadro in alto a destra sulla mappa. Linea guida ed eventi
      hover restano attivi. */
   .hoverlayer{display:none}
+  /* Striscia a geometria fissa: niente ridimensionamenti mentre
+     il cursore si muove. */
+  #striscia-profilo{box-sizing:border-box}
+  #profilo{height:138px;overflow:hidden}
   /* Attribuzione Leaflet sopra la striscia altimetrica. */
   .leaflet-control-attribution{margin-bottom:168px;background:rgba(15,23,42,.65)!important;color:#cbd5e1!important}
   .leaflet-control-attribution a{color:#fdba74!important}
@@ -631,16 +648,25 @@ Plotly.newPlot(profilo, [
   hovermode:'x unified',
   hoverlabel:{bgcolor:'#0f172a', bordercolor:'#f97316',
               font:{color:'#ffffff', size:15}},
-  xaxis:{title:{text:'Distanza (km)', font:{size:11, color:'#cbd5e1'}},
+  // Grafico inchiodato: range fissi dai dati completi, autorange
+  // spento, assi non zoomabili/spostabili, margini fissi senza
+  // automargin e nessuna transizione. Così il restyle del solo
+  // marker non può riscalare né spostare la striscia sotto il cursore.
+  dragmode:false,
+  transition:{duration:0},
+  xaxis:{title:{text:'Distanza (km)', font:{size:11, color:'#cbd5e1'}, standoff:4},
          color:'#e5e7eb', tickfont:{size:11}, gridcolor:'rgba(148,163,184,.18)',
+         range:__RANGE_X__, autorange:false, fixedrange:true,
+         automargin:false, nticks:6,
          showspikes:true, spikemode:'across+toaxis', spikesnap:'cursor',
          spikethickness:2, spikecolor:'#ffffff', spikedash:'solid'},
-  yaxis:{title:{text:'Quota (m)', font:{size:11, color:'#cbd5e1'}},
+  yaxis:{title:{text:'Quota (m)', font:{size:11, color:'#cbd5e1'}, standoff:4},
          color:'#e5e7eb', tickfont:{size:11}, gridcolor:'rgba(148,163,184,.18)',
-         fixedrange:true, nticks:4},
-  margin:{l:48, r:12, t:6, b:34}, showlegend:false,
+         range:__RANGE_Y__, autorange:false, fixedrange:true,
+         automargin:false, nticks:4},
+  margin:{l:52, r:12, t:6, b:36, pad:0}, showlegend:false,
   paper_bgcolor:'rgba(0,0,0,0)', plot_bgcolor:'rgba(15,23,42,.25)'
-}, {displaylogo:false, responsive:true});
+}, {displaylogo:false, responsive:true, scrollZoom:false, doubleClick:false});
 
 // --- Sincronia fluida: un aggiornamento per frame, solo se cambia ---
 let indiceCorrente = -1;
@@ -714,7 +740,10 @@ btnSatellite.onclick = function() {
 };
 </script>
 """
-    components.html(html.replace("__DATI__", dati), height=790, scrolling=False)
+    html = (html.replace("__DATI__", dati)
+                .replace("__RANGE_X__", json.dumps(range_x))
+                .replace("__RANGE_Y__", json.dumps(range_y)))
+    components.html(html, height=790, scrolling=False)
 
 def gpx(titolo: str, lats: list[float], lons: list[float]) -> bytes:
     righe = [
