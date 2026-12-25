@@ -511,34 +511,33 @@ def mostra_mappa(lats: list[float], lons: list[float], altezza: int = 500, chiav
                     config={"scrollZoom": True, "displaylogo": False})
 
 def mostra_mappa_e_profilo_sincronizzati(punti: list[dict]) -> None:
-    """Mappa + profilo altimetrico sincronizzati in un componente HTML/JS.
+    """Mappa Leaflet + profilo altimetrico Plotly sincronizzati.
 
-    Streamlit/Plotly da soli non permettono la sincronia continua
-    hover-profilo -> marker-mappa senza un rerun a ogni movimento.
-    Qui mappa e profilo vivono nello stesso componente Plotly.js:
-    passando il cursore in QUALSIASI punto del profilo (anche lontano
-    dalla curva, hovermode "x unified" + linea guida verticale) si
-    leggono distanza e quota e il punto corrispondente si evidenzia
-    sul tracciato in mappa, in tempo reale e senza ricaricare la
-    pagina. Funziona anche al contrario (hover sul tracciato) e al
-    click/tocco, utile su telefono.
+    La mappa usa Leaflet (traccia polyline sempre visibile sopra i tile,
+    marker spostato con setLatLng: leggero e fluido). Il profilo usa
+    Plotly con hovermode "x unified": passando il cursore in QUALSIASI
+    punto del grafico, anche lontano dalla curva, una sola finestra
+    mostra distanza e quota e il punto si evidenzia sulla mappa.
+    Aggiornamenti limitati da requestAnimationFrame e solo se il punto
+    cambia: niente ridisegni completi, niente rerun Streamlit.
+    Funziona anche al contrario (hover sul tracciato) e al tocco.
     """
     # Riduce i punti per fluidità mantenendo primo e ultimo.
-    massimo = 2500
+    massimo = 1500
     if len(punti) > massimo:
         passo = (len(punti) - 1) / (massimo - 1)
         punti = [punti[round(i * passo)] for i in range(massimo)]
     dati = json.dumps(punti).replace("</", "<\\/")
     html = """
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 <div style="font-family:system-ui,sans-serif;color:#e5e7eb">
   <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:6px">
-    <button id="btn-stradale" type="button">Stradale</button>
+    <button id="btn-stradale" type="button" class="attivo">Stradale</button>
     <button id="btn-satellite" type="button">Satellite</button>
-    <span id="lettura" style="font-size:18px;font-weight:700;color:#fff;
-      background:rgba(249,115,22,.25);border:1px solid #f97316;border-radius:8px;
-      padding:4px 12px">Passa sul profilo: distanza e quota qui</span>
+    <span style="color:#94a3b8;font-size:13px">Passa sul profilo o sul tracciato:
+      distanza e quota compaiono in una sola finestra.</span>
   </div>
-  <div id="mappa" style="width:100%;height:620px"></div>
+  <div id="mappa" style="width:100%;height:560px;border-radius:12px;z-index:0"></div>
   <h3 style="margin:14px 0 2px;color:#f8fafc">⛰️ Profilo altimetrico</h3>
   <div style="color:#94a3b8;font-size:13px">Quota lungo il percorso — passa o tocca
     in qualsiasi punto del grafico: la linea guida mostra distanza e quota e il
@@ -549,38 +548,45 @@ def mostra_mappa_e_profilo_sincronizzati(punti: list[dict]) -> None:
   button{background:#1e293b;color:#e5e7eb;border:1px solid #475569;border-radius:8px;
     padding:6px 14px;cursor:pointer;font-size:14px}
   button:hover{border-color:#f97316}
+  button.attivo{border-color:#f97316;color:#fdba74}
+  .leaflet-tooltip{background:#0f172a;color:#ffffff;border:1px solid #f97316;
+    border-radius:8px;font-size:15px;font-weight:600;box-shadow:none}
+  .leaflet-tooltip:before{display:none}
 </style>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
 <script>
 const punti = __DATI__;
 const indici = punti.map((p, i) => i);
-const lettura = document.getElementById('lettura');
-const mappa = document.getElementById('mappa');
 const profilo = document.getElementById('profilo');
-const centro = {
-  lat: punti.reduce((s, p) => s + p.lat, 0) / punti.length,
-  lon: punti.reduce((s, p) => s + p.lon, 0) / punti.length
-};
-Plotly.newPlot(mappa, [
-  {type:'scattermap', mode:'lines', name:'Tracciato',
-   lat:punti.map(p => p.lat), lon:punti.map(p => p.lon),
-   line:{width:4, color:'#f97316'}, customdata:indici,
-   hovertemplate:'%{customdata} · passa sul profilo per distanza e quota<extra></extra>'},
-  {type:'scattermap', mode:'markers', name:'Partenza/Arrivo',
-   lat:[punti[0].lat, punti[punti.length-1].lat],
-   lon:[punti[0].lon, punti[punti.length-1].lon],
-   marker:{size:11, color:['green','red']}, hoverinfo:'skip'},
-  {type:'scattermap', mode:'markers', name:'Punto sul profilo',
-   lat:[punti[0].lat], lon:[punti[0].lon],
-   marker:{size:18, color:'#ffffff', opacity:0.95}, hoverinfo:'skip'},
-  {type:'scattermap', mode:'markers', name:'Punto sul profilo (centro)',
-   lat:[punti[0].lat], lon:[punti[0].lon],
-   marker:{size:11, color:'#3b82f6'}, hoverinfo:'skip'}
-], {
-  map:{style:'open-street-map', center:centro, zoom:11},
-  margin:{l:0, r:0, t:0, b:0}, showlegend:false, paper_bgcolor:'rgba(0,0,0,0)'
-}, {scrollZoom:true, displaylogo:false, responsive:true});
 
+// --- Mappa Leaflet: traccia sopra i tile, marker leggero ---
+const mappa = L.map('mappa', {scrollWheelZoom:true});
+const tileStradale = L.tileLayer(
+  'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+  {maxZoom:19, attribution:'© OpenStreetMap'});
+const tileSatellite = L.layerGroup([
+  L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
+    {maxZoom:19, attribution:'Esri'}),
+  L.tileLayer('https://services.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}',
+    {maxZoom:19})
+]);
+tileStradale.addTo(mappa);
+const coordinate = punti.map(p => [p.lat, p.lon]);
+// Contorno bianco sotto e linea arancione sopra: traccia sempre leggibile.
+L.polyline(coordinate, {color:'#ffffff', weight:8, opacity:0.85}).addTo(mappa);
+const tracciato = L.polyline(coordinate,
+  {color:'#f97316', weight:5, opacity:1}).addTo(mappa);
+L.circleMarker(coordinate[0], {radius:7, color:'#ffffff', weight:2,
+  fillColor:'green', fillOpacity:1}).addTo(mappa);
+L.circleMarker(coordinate[coordinate.length-1], {radius:7, color:'#ffffff',
+  weight:2, fillColor:'red', fillOpacity:1}).addTo(mappa);
+const cursore = L.circleMarker(coordinate[0], {radius:9, color:'#ffffff',
+  weight:3, fillColor:'#3b82f6', fillOpacity:1}).addTo(mappa);
+cursore.bindTooltip('', {permanent:false, direction:'top', offset:[0,-10]});
+mappa.fitBounds(tracciato.getBounds(), {padding:[24,24]});
+
+// --- Profilo altimetrico Plotly: una sola finestra informazioni ---
 Plotly.newPlot(profilo, [
   {type:'scatter', mode:'lines', name:'Profilo',
    x:punti.map(p => p.km), y:punti.map(p => p.quota),
@@ -590,11 +596,10 @@ Plotly.newPlot(profilo, [
   {type:'scatter', mode:'markers', name:'Punto selezionato',
    x:[punti[0].km], y:[punti[0].quota],
    marker:{size:13, color:'#3b82f6', line:{color:'#ffffff', width:2}},
-   customdata:[0],
-   hovertemplate:'Distanza %{x:.2f} km<br>Quota %{y:.0f} m<extra></extra>'}
+   customdata:[0], hoverinfo:'skip'}
 ], {
-  // "x unified": il cursore è leggibile in qualsiasi punto del
-  // grafico, anche lontano dalla curva altimetrica.
+  // "x unified": leggibile in qualsiasi punto, anche lontano dalla
+  // curva; il marker ha hoverinfo skip, quindi niente doppioni.
   hovermode:'x unified',
   hoverlabel:{bgcolor:'#0f172a', bordercolor:'#f97316',
               font:{color:'#ffffff', size:15}},
@@ -604,21 +609,32 @@ Plotly.newPlot(profilo, [
   yaxis:{title:'Quota (m)', color:'#cbd5e1', gridcolor:'rgba(148,163,184,.18)',
          fixedrange:true},
   margin:{l:55, r:20, t:15, b:45}, showlegend:false,
-  paper_bgcolor:'rgba(0,0,0,0)', plot_bgcolor:'rgba(15,23,42,.35)',
-  shapes:[]
+  paper_bgcolor:'rgba(0,0,0,0)', plot_bgcolor:'rgba(15,23,42,.35)'
 }, {displaylogo:false, responsive:true});
 
-function evidenzia(i) {
-  if (i === undefined || i === null || !punti[i]) return;
+// --- Sincronia fluida: un aggiornamento per frame, solo se cambia ---
+let indiceCorrente = -1;
+let indiceInAttesa = null;
+let frameRichiesto = false;
+function applicaEvidenziazione() {
+  frameRichiesto = false;
+  const i = indiceInAttesa;
+  indiceInAttesa = null;
+  if (i === null || i === indiceCorrente || !punti[i]) return;
+  indiceCorrente = i;
   const p = punti[i];
-  lettura.textContent = p.km.toFixed(2) + ' km · quota ' + Math.round(p.quota) + ' m';
-  Plotly.restyle(mappa, {lat:[[p.lat]], lon:[[p.lon]]}, [2]);
-  Plotly.restyle(mappa, {lat:[[p.lat]], lon:[[p.lon]]}, [3]);
+  cursore.setLatLng([p.lat, p.lon]);
+  cursore.setTooltipContent(
+    'Distanza ' + p.km.toFixed(2) + ' km<br>Quota ' + Math.round(p.quota) + ' m');
   Plotly.restyle(profilo, {x:[[p.km]], y:[[p.quota]], customdata:[[i]]}, [1]);
-  Plotly.relayout(profilo, {shapes:[{
-    type:'line', xref:'x', yref:'paper', x0:p.km, x1:p.km, y0:0, y1:1,
-    line:{color:'#ffffff', width:2}
-  }]});
+}
+function evidenzia(i) {
+  if (i === undefined || i === null || !punti[i] || i === indiceCorrente) return;
+  indiceInAttesa = i;
+  if (!frameRichiesto) {
+    frameRichiesto = true;
+    requestAnimationFrame(applicaEvidenziazione);
+  }
 }
 function daEvento(evento) {
   if (!evento || !evento.points || !evento.points.length) return;
@@ -627,25 +643,46 @@ function daEvento(evento) {
 }
 profilo.on('plotly_hover', daEvento);
 profilo.on('plotly_click', daEvento);
-mappa.on('plotly_hover', daEvento);
-mappa.on('plotly_click', daEvento);
+
+// Hover/tocco sul tracciato: punto più vicino, stessa finestra singola.
+function puntoPiuVicino(latlng) {
+  const cosLat = Math.cos(latlng.lat * Math.PI / 180);
+  let migliore = 0, distanzaMinima = Infinity;
+  for (let i = 0; i < punti.length; i++) {
+    const dLat = punti[i].lat - latlng.lat;
+    const dLon = (punti[i].lon - latlng.lng) * cosLat;
+    const d = dLat * dLat + dLon * dLon;
+    if (d < distanzaMinima) { distanzaMinima = d; migliore = i; }
+  }
+  return migliore;
+}
+tracciato.on('mousemove', function(e) {
+  evidenzia(puntoPiuVicino(e.latlng));
+  cursore.openTooltip();
+});
+tracciato.on('click', function(e) {
+  evidenzia(puntoPiuVicino(e.latlng));
+  cursore.openTooltip();
+});
 evidenzia(0);
 
-document.getElementById('btn-stradale').onclick = function() {
-  Plotly.relayout(mappa, {'map.style':'open-street-map', 'map.layers':[]});
+const btnStradale = document.getElementById('btn-stradale');
+const btnSatellite = document.getElementById('btn-satellite');
+btnStradale.onclick = function() {
+  mappa.removeLayer(tileSatellite);
+  tileStradale.addTo(mappa);
+  tracciato.bringToFront(); cursore.bringToFront();
+  btnStradale.classList.add('attivo'); btnSatellite.classList.remove('attivo');
 };
-document.getElementById('btn-satellite').onclick = function() {
-  Plotly.relayout(mappa, {'map.style':'white-bg', 'map.layers':[
-    {sourcetype:'raster', below:'traces',
-     source:['https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}']},
-    {sourcetype:'raster', below:'traces',
-     source:['https://services.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}']}
-  ]});
+btnSatellite.onclick = function() {
+  mappa.removeLayer(tileStradale);
+  tileSatellite.addTo(mappa);
+  tracciato.bringToFront(); cursore.bringToFront();
+  btnSatellite.classList.add('attivo'); btnStradale.classList.remove('attivo');
 };
 </script>
 """
-    components.html(html.replace("__DATI__", dati), height=1030, scrolling=False)
-
+    components.html(html.replace("__DATI__", dati), height=980, scrolling=False)
 
 def gpx(titolo: str, lats: list[float], lons: list[float]) -> bytes:
     righe = [
