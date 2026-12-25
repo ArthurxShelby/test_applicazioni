@@ -354,7 +354,11 @@ def sposta_mese(anno: int, mese: int, delta: int) -> tuple[int, int]:
 
 
 def riepilogo_uscite_per_giorno(df: pd.DataFrame) -> dict:
-    """{data: {uscite, km, dplus}} dalle attività già caricate da Intervals."""
+    """{data: {uscite, km, dplus, principale_*}} dalle attività Intervals.
+
+    L'uscita principale del giorno è la più lunga: è quella che viene
+    preparata per la pagina Mappa cliccando il giorno sul calendario.
+    """
     riepilogo: dict = {}
     if df is None or df.empty or "data" not in df.columns:
         return riepilogo
@@ -362,10 +366,19 @@ def riepilogo_uscite_per_giorno(df: pd.DataFrame) -> dict:
         giorno = riga.get("data")
         if giorno is None or pd.isna(giorno):
             continue
-        voce = riepilogo.setdefault(giorno, {"uscite": 0, "km": 0.0, "dplus": 0.0})
+        voce = riepilogo.setdefault(giorno, {
+            "uscite": 0, "km": 0.0, "dplus": 0.0,
+            "principale_id": None, "principale_titolo": "",
+            "principale_km": -1.0,
+        })
+        km_riga = numero(riga.get("distance")) / 1000
         voce["uscite"] += 1
-        voce["km"] += numero(riga.get("distance")) / 1000
+        voce["km"] += km_riga
         voce["dplus"] += numero(riga.get("total_elevation_gain"))
+        if km_riga > voce["principale_km"] and riga.get("id") is not None:
+            voce["principale_km"] = km_riga
+            voce["principale_id"] = str(riga.get("id"))
+            voce["principale_titolo"] = str(riga.get("name") or "Uscita senza titolo")
     return riepilogo
 
 
@@ -1176,12 +1189,20 @@ def pagina_uscite() -> None:
     st.markdown("---")
     titolo_sezione("🎯 Parametri Intervals del giorno", "dettaglio completo")
     with st.expander("🎯 Parametri Intervals del giorno", expanded=True):
-        giorno = st.date_input("Giorno", value=date.today(), key="giorno_parametri")
+        # Niente barra/selettore "Giorno": la selezione avviene solo dal
+        # calendario qui sotto. Il giorno scelto vive in session_state
+        # (non è più la chiave di un widget, quindi la callback può
+        # scriverla liberamente prima del rerun).
+        giorno = st.session_state.get("giorno_parametri")
+        if not isinstance(giorno, date):
+            giorno = date.today()
+            st.session_state["giorno_parametri"] = giorno
+        st.markdown(f"**Giorno selezionato: {giorno.strftime('%d/%m/%Y')}**")
 
-        # Calendario mensile con i giorni di uscita marcati: il selettore
-        # data nativo di Streamlit non consente marcature, quindi qui i
-        # giorni con uscite (dai dati Intervals già caricati) sono pulsanti
-        # con 🚴 e km; cliccandone uno si seleziona quel giorno.
+        # Calendario mensile con i giorni di uscita marcati: i giorni con
+        # uscite (dai dati Intervals già caricati) sono pulsanti con 🚴 e
+        # km; cliccandone uno si seleziona quel giorno e, se c'è un'uscita,
+        # la pagina Mappa viene preparata con quell'uscita senza aprirsi.
         if "param_cal_mese" not in st.session_state:
             st.session_state["param_cal_mese"] = f"{giorno.year:04d}-{giorno.month:02d}"
         anno_cal, mese_cal = (int(p) for p in st.session_state["param_cal_mese"].split("-"))
@@ -1196,14 +1217,26 @@ def pagina_uscite() -> None:
             except Exception:
                 df_calendario = pd.DataFrame()
                 st.caption("Uscite di questo mese non recuperabili da Intervals.icu.")
-        uscite_giorno = riepilogo_uscite_per_giorno(df_calendario)
+        # Solo il mese mostrato (df_totale può coprire un periodo più lungo).
+        uscite_giorno = {
+            d: v for d, v in riepilogo_uscite_per_giorno(df_calendario).items()
+            if inizio_mese <= d <= fine_mese
+        }
 
-        def seleziona_giorno_calendario(giorno_scelto: date) -> None:
-            # Callback: gira prima del rerun, quindi può scrivere la chiave
-            # del widget data senza errori di istanziazione.
+        def seleziona_giorno_calendario(giorno_scelto: date, voce: dict | None) -> None:
+            # Callback: gira prima del rerun. Seleziona il giorno per i
+            # parametri e, se quel giorno c'è un'uscita, prepara la pagina
+            # Mappa con l'uscita principale (la più lunga) SENZA aprirla:
+            # niente cambio sezione, si resta qui; andando poi su Mappa
+            # si troverà già quell'uscita caricata. Giorno senza uscita:
+            # la Mappa resta com'era.
             st.session_state["giorno_parametri"] = giorno_scelto
             st.session_state["param_cal_mese"] = (
                 f"{giorno_scelto.year:04d}-{giorno_scelto.month:02d}")
+            if voce and voce.get("principale_id"):
+                st.session_state["selected_activity_id"] = voce["principale_id"]
+                st.session_state["selected_activity_title"] = voce["principale_titolo"]
+                st.session_state["selected_activity_date"] = giorno_scelto.isoformat()
 
         col_prec, col_titolo_cal, col_succ = st.columns([1, 3, 1])
         if col_prec.button("⬅️ Mese prec.", key="param_cal_prec"):
@@ -1217,7 +1250,8 @@ def pagina_uscite() -> None:
             st.session_state["param_cal_mese"] = f"{a:04d}-{m:02d}"
             st.rerun()
         st.caption("🚴 = giorno con uscita (km del giorno) · 📍 = giorno selezionato · "
-                   "clicca un giorno per vedere i suoi parametri.")
+                   "clicca un giorno per vedere i suoi parametri: se c'è un'uscita, "
+                   "la pagina Mappa si prepara con quell'uscita senza aprirsi.")
         intestazioni = st.columns(7)
         for colonna, nome_giorno in zip(
                 intestazioni, ["Lun", "Mar", "Mer", "Gio", "Ven", "Sab", "Dom"]):
@@ -1235,13 +1269,20 @@ def pagina_uscite() -> None:
                     etichetta = f"🚴 {numero_giorno}\n{voce['km']:.0f} km"
                 if data_cella == giorno:
                     etichetta = f"📍 {etichetta}"
-                aiuto = (f"{voce['uscite']} uscita/e · {voce['km']:.1f} km · "
-                         f"D+ {voce['dplus']:.0f} m" if voce else "Nessuna uscita")
+                if voce:
+                    aiuto = (f"{voce['uscite']} uscita/e · {voce['km']:.1f} km · "
+                             f"D+ {voce['dplus']:.0f} m")
+                    if voce.get("principale_id"):
+                        aiuto += (f" · Mappa pronta con: {voce['principale_titolo']}"
+                                  + (" (uscita più lunga del giorno)"
+                                     if voce["uscite"] > 1 else ""))
+                else:
+                    aiuto = "Nessuna uscita"
                 colonna.button(
                     etichetta, key=f"param_cal_{data_cella.isoformat()}",
                     help=aiuto, use_container_width=True,
                     type="primary" if data_cella == giorno else "secondary",
-                    on_click=seleziona_giorno_calendario, args=(data_cella,))
+                    on_click=seleziona_giorno_calendario, args=(data_cella, voce))
         totale_mese_km = sum(v["km"] for v in uscite_giorno.values())
         totale_mese_uscite = sum(v["uscite"] for v in uscite_giorno.values())
         st.caption(f"Nel mese: {totale_mese_uscite} uscite · {totale_mese_km:.1f} km · "
