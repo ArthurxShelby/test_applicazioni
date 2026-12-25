@@ -514,16 +514,31 @@ def mostra_mappa_e_profilo_sincronizzati(punti: list[dict]) -> None:
     """Mappa Leaflet + profilo altimetrico Plotly sincronizzati.
 
     La mappa usa Leaflet (traccia polyline sempre visibile sopra i tile,
-    marker spostato con setLatLng: leggero e fluido). Il profilo usa
-    Plotly con hovermode "x unified": passando il cursore in QUALSIASI
-    punto del grafico, anche lontano dalla curva, la linea guida segue
-    il cursore e il punto si evidenzia sulla mappa. Distanza e quota si
-    leggono in un unico riquadro fisso in alto a destra sulla mappa
-    (niente tooltip duplicati su profilo o tracciato).
+    marker spostato con setLatLng: leggero e fluido). Il profilo
+    altimetrico è una striscia overlay nella parte più bassa della
+    mappa stessa: muovendosi lì (hover, tocco o click) il marker segue
+    sul tracciato. Plotly con hovermode "x unified": passando il
+    cursore in QUALSIASI punto della striscia, anche lontano dalla
+    curva, la linea guida segue il cursore. Distanza, quota e D+
+    (dislivello positivo cumulato fino al punto) si leggono in un
+    unico riquadro fisso in alto a destra sulla mappa (niente tooltip
+    duplicati su profilo o tracciato).
     Aggiornamenti limitati da requestAnimationFrame e solo se il punto
     cambia: niente ridisegni completi, niente rerun Streamlit.
     Funziona anche al contrario (hover sul tracciato) e al tocco.
     """
+    # D+ cumulato calcolato sui punti completi, prima della riduzione:
+    # somma dei soli incrementi positivi di quota fino a ogni punto.
+    dplus_cumulato = 0.0
+    quota_precedente = None
+    punti_con_dplus = []
+    for punto in punti:
+        quota = float(punto["quota"])
+        if quota_precedente is not None:
+            dplus_cumulato += max(0.0, quota - quota_precedente)
+        quota_precedente = quota
+        punti_con_dplus.append({**punto, "dplus": round(dplus_cumulato, 1)})
+    punti = punti_con_dplus
     # Riduce i punti per fluidità mantenendo primo e ultimo.
     massimo = 1500
     if len(punti) > massimo:
@@ -536,22 +551,21 @@ def mostra_mappa_e_profilo_sincronizzati(punti: list[dict]) -> None:
   <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:6px">
     <button id="btn-stradale" type="button" class="attivo">Stradale</button>
     <button id="btn-satellite" type="button">Satellite</button>
-    <span style="color:#94a3b8;font-size:13px">Passa sul profilo o sul tracciato:
-      distanza e quota compaiono nel riquadro in alto a destra sulla mappa.</span>
+    <span style="color:#94a3b8;font-size:13px">Passa sulla linea altimetrica in basso o sul tracciato:
+      distanza, quota e D+ compaiono nel riquadro in alto a destra sulla mappa.</span>
   </div>
   <div style="position:relative">
-    <div id="mappa" style="width:100%;height:560px;border-radius:12px;z-index:0"></div>
+    <div id="mappa" style="width:100%;height:700px;border-radius:12px;z-index:0"></div>
     <div id="lettura-cursore" aria-live="polite" style="position:absolute;top:10px;right:10px;z-index:1000;pointer-events:none;background:rgba(15,23,42,.88);border:1px solid #f97316;border-radius:10px;padding:8px 12px;color:#f8fafc;font-size:15px;line-height:1.45;box-shadow:0 2px 10px rgba(0,0,0,.45)">
       <div>Distanza <strong id="lettura-km">-- km</strong></div>
       <div>Quota <strong id="lettura-quota">-- m</strong></div>
+      <div>D+ <strong id="lettura-dplus">-- m</strong></div>
+    </div>
+    <div id="striscia-profilo" style="position:absolute;left:10px;right:10px;bottom:10px;z-index:1000;background:rgba(15,23,42,.82);border:1px solid rgba(249,115,22,.65);border-radius:10px;padding:4px 8px 0;box-shadow:0 2px 10px rgba(0,0,0,.45)">
+      <div style="color:#fdba74;font-size:12px;font-weight:600;letter-spacing:.02em">⛰️ Profilo altimetrico — passa o tocca sulla linea</div>
+      <div id="profilo" style="width:100%;height:138px"></div>
     </div>
   </div>
-  <h3 style="margin:14px 0 2px;color:#f8fafc">⛰️ Profilo altimetrico</h3>
-  <div style="color:#94a3b8;font-size:13px">Quota lungo il percorso — passa o tocca
-    in qualsiasi punto del grafico: la linea guida segue il cursore, il
-    punto si evidenzia sulla mappa e distanza/quota si leggono nel
-    riquadro in alto a destra sulla mappa.</div>
-  <div id="profilo" style="width:100%;height:300px"></div>
 </div>
 <style>
   button{background:#1e293b;color:#e5e7eb;border:1px solid #475569;border-radius:8px;
@@ -562,6 +576,9 @@ def mostra_mappa_e_profilo_sincronizzati(punti: list[dict]) -> None:
      riquadro in alto a destra sulla mappa. Linea guida ed eventi
      hover restano attivi. */
   .hoverlayer{display:none}
+  /* Attribuzione Leaflet sopra la striscia altimetrica. */
+  .leaflet-control-attribution{margin-bottom:168px;background:rgba(15,23,42,.65)!important;color:#cbd5e1!important}
+  .leaflet-control-attribution a{color:#fdba74!important}
 </style>
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
@@ -593,7 +610,8 @@ L.circleMarker(coordinate[coordinate.length-1], {radius:7, color:'#ffffff',
   weight:2, fillColor:'red', fillOpacity:1}).addTo(mappa);
 const cursore = L.circleMarker(coordinate[0], {radius:9, color:'#ffffff',
   weight:3, fillColor:'#3b82f6', fillOpacity:1}).addTo(mappa);
-mappa.fitBounds(tracciato.getBounds(), {padding:[24,24]});
+mappa.fitBounds(tracciato.getBounds(),
+  {paddingTopLeft:[24,24], paddingBottomRight:[24,190]});
 
 // --- Profilo altimetrico Plotly: linea guida, lettura sulla mappa ---
 Plotly.newPlot(profilo, [
@@ -613,13 +631,15 @@ Plotly.newPlot(profilo, [
   hovermode:'x unified',
   hoverlabel:{bgcolor:'#0f172a', bordercolor:'#f97316',
               font:{color:'#ffffff', size:15}},
-  xaxis:{title:'Distanza (km)', color:'#cbd5e1', gridcolor:'rgba(148,163,184,.18)',
+  xaxis:{title:{text:'Distanza (km)', font:{size:11, color:'#cbd5e1'}},
+         color:'#e5e7eb', tickfont:{size:11}, gridcolor:'rgba(148,163,184,.18)',
          showspikes:true, spikemode:'across+toaxis', spikesnap:'cursor',
          spikethickness:2, spikecolor:'#ffffff', spikedash:'solid'},
-  yaxis:{title:'Quota (m)', color:'#cbd5e1', gridcolor:'rgba(148,163,184,.18)',
-         fixedrange:true},
-  margin:{l:55, r:20, t:15, b:45}, showlegend:false,
-  paper_bgcolor:'rgba(0,0,0,0)', plot_bgcolor:'rgba(15,23,42,.35)'
+  yaxis:{title:{text:'Quota (m)', font:{size:11, color:'#cbd5e1'}},
+         color:'#e5e7eb', tickfont:{size:11}, gridcolor:'rgba(148,163,184,.18)',
+         fixedrange:true, nticks:4},
+  margin:{l:48, r:12, t:6, b:34}, showlegend:false,
+  paper_bgcolor:'rgba(0,0,0,0)', plot_bgcolor:'rgba(15,23,42,.25)'
 }, {displaylogo:false, responsive:true});
 
 // --- Sincronia fluida: un aggiornamento per frame, solo se cambia ---
@@ -638,6 +658,8 @@ function applicaEvidenziazione() {
     p.km.toFixed(2) + ' km';
   document.getElementById('lettura-quota').textContent =
     Math.round(p.quota) + ' m';
+  document.getElementById('lettura-dplus').textContent =
+    Math.round(p.dplus) + ' m';
   Plotly.restyle(profilo, {x:[[p.km]], y:[[p.quota]], customdata:[[i]]}, [1]);
 }
 function evidenzia(i) {
@@ -692,7 +714,7 @@ btnSatellite.onclick = function() {
 };
 </script>
 """
-    components.html(html.replace("__DATI__", dati), height=980, scrolling=False)
+    components.html(html.replace("__DATI__", dati), height=790, scrolling=False)
 
 def gpx(titolo: str, lats: list[float], lons: list[float]) -> bytes:
     righe = [
@@ -1248,28 +1270,6 @@ def pagina_mappa() -> None:
             mostra_mappa(lats, lons, altezza=750, chiave="pagina_mappa")
     else:
         st.warning("Nessun punto di coordinate valido trovato in questo tracciato.")
-
-    # Profilo altimetrico (se Intervals fornisce quota e distanza).
-    punti_profilo = [(d / 1000, a) for d, a in zip(serie_distanza, serie_altitudine)
-                     if d is not None and a is not None]
-    if len(punti_profilo) > 1 and len(punti_sincronizzati) <= 1:
-        titolo_sezione("⛰️ Profilo altimetrico", "quota lungo il percorso")
-        fig_profilo = go.Figure(go.Scatter(
-            x=[p[0] for p in punti_profilo], y=[p[1] for p in punti_profilo],
-            mode="lines", fill="tozeroy", line=dict(color=COLORE_ARANCIO, width=2),
-            fillcolor="rgba(249,115,22,.25)",
-            hovertemplate="Distanza %{x:.2f} km<br>Quota %{y:.0f} m<extra></extra>",
-        ))
-        fig_profilo.update_layout(xaxis_title="Distanza (km)", yaxis_title="Quota (m)",
-                                  height=280, margin=dict(l=20, r=20, t=20, b=20),
-                                  showlegend=False, hovermode="x unified",
-                                  hoverlabel=dict(bgcolor="#0f172a", bordercolor=COLORE_ARANCIO,
-                                                  font=dict(color="#ffffff", size=15)))
-        fig_profilo.update_xaxes(showspikes=True, spikemode="across+toaxis",
-                                 spikesnap="cursor", spikethickness=2,
-                                 spikecolor="#ffffff")
-        st.plotly_chart(stile_grafico(fig_profilo), use_container_width=True,
-                        config={"displaylogo": False})
 
     st.markdown("---")
     if st.button("⬅️ Torna alle Uscite"):
