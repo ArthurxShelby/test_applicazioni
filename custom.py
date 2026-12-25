@@ -19,6 +19,7 @@ In locale vanno in .streamlit/secrets.toml; su Streamlit Cloud in
 Settings -> Secrets dell'app. Tabella Supabase: manutenzioni_bici,
 la stessa dell'app originale.
 """
+import calendar as modulo_calendario
 import json
 import os
 import xml.sax.saxutils as saxutils
@@ -340,6 +341,32 @@ def numero(valore, default=0.0) -> float:
         return float(valore)
     except (TypeError, ValueError):
         return default
+
+
+NOMI_MESI = ["Gennaio", "Febbraio", "Marzo", "Aprile", "Maggio", "Giugno",
+             "Luglio", "Agosto", "Settembre", "Ottobre", "Novembre", "Dicembre"]
+
+
+def sposta_mese(anno: int, mese: int, delta: int) -> tuple[int, int]:
+    """Sposta (anno, mese) di delta mesi, gestendo il cambio d'anno."""
+    totale = anno * 12 + (mese - 1) + delta
+    return totale // 12, totale % 12 + 1
+
+
+def riepilogo_uscite_per_giorno(df: pd.DataFrame) -> dict:
+    """{data: {uscite, km, dplus}} dalle attività già caricate da Intervals."""
+    riepilogo: dict = {}
+    if df is None or df.empty or "data" not in df.columns:
+        return riepilogo
+    for _, riga in df.iterrows():
+        giorno = riga.get("data")
+        if giorno is None or pd.isna(giorno):
+            continue
+        voce = riepilogo.setdefault(giorno, {"uscite": 0, "km": 0.0, "dplus": 0.0})
+        voce["uscite"] += 1
+        voce["km"] += numero(riga.get("distance")) / 1000
+        voce["dplus"] += numero(riga.get("total_elevation_gain"))
+    return riepilogo
 
 
 def id_numerico(activity_id) -> str:
@@ -1150,6 +1177,75 @@ def pagina_uscite() -> None:
     titolo_sezione("🎯 Parametri Intervals del giorno", "dettaglio completo")
     with st.expander("🎯 Parametri Intervals del giorno", expanded=True):
         giorno = st.date_input("Giorno", value=date.today(), key="giorno_parametri")
+
+        # Calendario mensile con i giorni di uscita marcati: il selettore
+        # data nativo di Streamlit non consente marcature, quindi qui i
+        # giorni con uscite (dai dati Intervals già caricati) sono pulsanti
+        # con 🚴 e km; cliccandone uno si seleziona quel giorno.
+        if "param_cal_mese" not in st.session_state:
+            st.session_state["param_cal_mese"] = f"{giorno.year:04d}-{giorno.month:02d}"
+        anno_cal, mese_cal = (int(p) for p in st.session_state["param_cal_mese"].split("-"))
+        inizio_mese = date(anno_cal, mese_cal, 1)
+        fine_mese = date(anno_cal, mese_cal,
+                         modulo_calendario.monthrange(anno_cal, mese_cal)[1])
+        if inizio_mese >= data_inizio_stat and fine_mese <= date.today():
+            df_calendario = df_totale
+        else:
+            try:
+                df_calendario = attivita(inizio_mese, fine_mese)
+            except Exception:
+                df_calendario = pd.DataFrame()
+                st.caption("Uscite di questo mese non recuperabili da Intervals.icu.")
+        uscite_giorno = riepilogo_uscite_per_giorno(df_calendario)
+
+        def seleziona_giorno_calendario(giorno_scelto: date) -> None:
+            # Callback: gira prima del rerun, quindi può scrivere la chiave
+            # del widget data senza errori di istanziazione.
+            st.session_state["giorno_parametri"] = giorno_scelto
+            st.session_state["param_cal_mese"] = (
+                f"{giorno_scelto.year:04d}-{giorno_scelto.month:02d}")
+
+        col_prec, col_titolo_cal, col_succ = st.columns([1, 3, 1])
+        if col_prec.button("⬅️ Mese prec.", key="param_cal_prec"):
+            a, m = sposta_mese(anno_cal, mese_cal, -1)
+            st.session_state["param_cal_mese"] = f"{a:04d}-{m:02d}"
+            st.rerun()
+        col_titolo_cal.markdown(
+            f"#### 📅 {NOMI_MESI[mese_cal - 1]} {anno_cal}")
+        if col_succ.button("Mese succ. ➡️", key="param_cal_succ"):
+            a, m = sposta_mese(anno_cal, mese_cal, 1)
+            st.session_state["param_cal_mese"] = f"{a:04d}-{m:02d}"
+            st.rerun()
+        st.caption("🚴 = giorno con uscita (km del giorno) · 📍 = giorno selezionato · "
+                   "clicca un giorno per vedere i suoi parametri.")
+        intestazioni = st.columns(7)
+        for colonna, nome_giorno in zip(
+                intestazioni, ["Lun", "Mar", "Mer", "Gio", "Ven", "Sab", "Dom"]):
+            colonna.markdown(f"**{nome_giorno}**")
+        for settimana in modulo_calendario.monthcalendar(anno_cal, mese_cal):
+            colonne_giorni = st.columns(7)
+            for colonna, numero_giorno in zip(colonne_giorni, settimana):
+                if numero_giorno == 0:
+                    colonna.write("")
+                    continue
+                data_cella = date(anno_cal, mese_cal, numero_giorno)
+                voce = uscite_giorno.get(data_cella)
+                etichetta = str(numero_giorno)
+                if voce:
+                    etichetta = f"🚴 {numero_giorno}\n{voce['km']:.0f} km"
+                if data_cella == giorno:
+                    etichetta = f"📍 {etichetta}"
+                aiuto = (f"{voce['uscite']} uscita/e · {voce['km']:.1f} km · "
+                         f"D+ {voce['dplus']:.0f} m" if voce else "Nessuna uscita")
+                colonna.button(
+                    etichetta, key=f"param_cal_{data_cella.isoformat()}",
+                    help=aiuto, use_container_width=True,
+                    type="primary" if data_cella == giorno else "secondary",
+                    on_click=seleziona_giorno_calendario, args=(data_cella,))
+        totale_mese_km = sum(v["km"] for v in uscite_giorno.values())
+        totale_mese_uscite = sum(v["uscite"] for v in uscite_giorno.values())
+        st.caption(f"Nel mese: {totale_mese_uscite} uscite · {totale_mese_km:.1f} km · "
+                   f"{len(uscite_giorno)} giorni in bici.")
         try:
             df_giorno = attivita(giorno, giorno)
             dati_wellness = wellness(giorno)
