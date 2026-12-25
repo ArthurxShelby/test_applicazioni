@@ -508,7 +508,8 @@ def mostra_mappa(lats: list[float], lons: list[float], altezza: int = 500, chiav
     fig.update_layout(map=config_mappa, margin=dict(l=0, r=0, t=0, b=0),
                       height=altezza, showlegend=False)
     st.plotly_chart(fig, use_container_width=True,
-                    config={"scrollZoom": True, "displaylogo": False})
+                    config={"scrollZoom": True, "displaylogo": False,
+                            "displayModeBar": False})
 
 def mostra_mappa_e_profilo_sincronizzati(punti: list[dict]) -> None:
     """Mappa Leaflet + profilo altimetrico Plotly sincronizzati.
@@ -589,6 +590,10 @@ def mostra_mappa_e_profilo_sincronizzati(punti: list[dict]) -> None:
      riquadro in alto a destra sulla mappa. Linea guida ed eventi
      hover restano attivi. */
   .hoverlayer{display:none}
+  /* Niente banner funzioni Plotly (zoom/pan/download) sul profilo:
+     displayModeBar è già false nella config, questo è il secondo
+     lucchetto se Plotly lo ricreasse comunque. */
+  .modebar{display:none}
   /* Striscia a geometria fissa: niente ridimensionamenti mentre
      il cursore si muove. */
   #striscia-profilo{box-sizing:border-box}
@@ -666,7 +671,8 @@ Plotly.newPlot(profilo, [
          automargin:false, nticks:4},
   margin:{l:52, r:12, t:6, b:36, pad:0}, showlegend:false,
   paper_bgcolor:'rgba(0,0,0,0)', plot_bgcolor:'rgba(15,23,42,.25)'
-}, {displaylogo:false, responsive:true, scrollZoom:false, doubleClick:false});
+}, {displaylogo:false, displayModeBar:false, responsive:true,
+    scrollZoom:false, doubleClick:false});
 
 // --- Sincronia fluida: un aggiornamento per frame, solo se cambia ---
 let indiceCorrente = -1;
