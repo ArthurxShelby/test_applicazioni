@@ -265,6 +265,125 @@ def applica_tema() -> None:
             [data-testid="stExpander"] details > div { padding-left: .45rem !important; padding-right: .45rem !important; }
             [data-testid="stMetric"] { padding: .7rem .75rem; }
             [data-testid="stImage"] img { max-width: 100% !important; height: auto !important; }
+
+            /* --- Smartphone: niente colonne schiacciate -------------------
+               Streamlit mette le colonne in fila anche su telefono: qui
+               le righe di metriche vanno 2 per riga, i gauge 1 per riga,
+               i filtri 2 per riga e il resto si impila leggibile. */
+            .du-sezione {
+                flex-direction: column !important; align-items: flex-start !important;
+                gap: .08rem !important; margin: 1.05rem 0 .55rem !important;
+            }
+            .du-sezione .du-titolo { font-size: 1.18rem !important; line-height: 1.2 !important; }
+            .du-sezione .du-sotto { font-size: .86rem !important; line-height: 1.25 !important; }
+
+            /* Foto bici sotto il titolo, a tutta larghezza */
+            .st-key-du_intestazione_uscite [data-testid="stHorizontalBlock"] {
+                flex-direction: column !important; flex-wrap: nowrap !important;
+            }
+            .st-key-du_intestazione_uscite [data-testid="column"],
+            .st-key-du_intestazione_uscite [data-testid="stColumn"] {
+                flex: 1 1 auto !important; width: 100% !important; max-width: 100% !important;
+            }
+            .st-key-du_intestazione_uscite [data-testid="stImage"] img {
+                width: 100% !important; max-width: 100% !important; height: auto !important;
+            }
+
+            /* Metriche (totali, forma, risultati periodo): 2 per riga,
+               valori interi, nessuna ellissi/troncamento. */
+            [data-testid="stHorizontalBlock"]:has([data-testid="stMetric"]) {
+                flex-wrap: wrap !important;
+            }
+            [data-testid="stHorizontalBlock"]:has([data-testid="stMetric"])
+                > [data-testid="column"],
+            [data-testid="stHorizontalBlock"]:has([data-testid="stMetric"])
+                > [data-testid="stColumn"] {
+                flex: 1 1 calc(50% - .45rem) !important;
+                width: calc(50% - .45rem) !important;
+                max-width: calc(50% - .45rem) !important; min-width: 0 !important;
+            }
+            [data-testid="stMetric"] { min-width: 0 !important; overflow: visible !important; }
+            [data-testid="stMetricLabel"], [data-testid="stMetricLabel"] p,
+            [data-testid="stMetricValue"], [data-testid="stMetricValue"] > div {
+                white-space: normal !important; overflow: visible !important;
+                text-overflow: clip !important; overflow-wrap: break-word !important;
+                line-height: 1.18 !important;
+            }
+            [data-testid="stMetricValue"] { font-size: 1.28rem !important; }
+            [data-testid="stMetricLabel"] p { font-size: .82rem !important; }
+
+            /* Gauge Parametri: 1 per riga, titoli e numeri leggibili.
+               (Il grafico a barre è già in una colonna singola.) */
+            [data-testid="stHorizontalBlock"]:has([data-testid="stPlotlyChart"])
+                > [data-testid="column"],
+            [data-testid="stHorizontalBlock"]:has([data-testid="stPlotlyChart"])
+                > [data-testid="stColumn"] {
+                flex: 1 1 100% !important; width: 100% !important;
+                max-width: 100% !important; min-width: 0 !important;
+            }
+
+            /* Filtri/date/select: 2 per riga; moduli e azioni archivio
+               si impilano invece di schiacciarsi. */
+            [data-testid="stHorizontalBlock"]:has([data-baseweb="select"]),
+            [data-testid="stHorizontalBlock"]:has([data-testid="stDateInput"]) {
+                flex-wrap: wrap !important;
+            }
+            [data-testid="stHorizontalBlock"]:has([data-baseweb="select"])
+                > [data-testid="column"],
+            [data-testid="stHorizontalBlock"]:has([data-baseweb="select"])
+                > [data-testid="stColumn"],
+            [data-testid="stHorizontalBlock"]:has([data-testid="stDateInput"])
+                > [data-testid="column"],
+            [data-testid="stHorizontalBlock"]:has([data-testid="stDateInput"])
+                > [data-testid="stColumn"] {
+                flex: 1 1 calc(50% - .45rem) !important;
+                width: calc(50% - .45rem) !important;
+                max-width: calc(50% - .45rem) !important; min-width: 0 !important;
+            }
+            /* Usura componenti: 2 per riga */
+            [data-testid="stHorizontalBlock"]:has([data-testid="stProgress"])
+                > [data-testid="column"],
+            [data-testid="stHorizontalBlock"]:has([data-testid="stProgress"])
+                > [data-testid="stColumn"] {
+                flex: 1 1 calc(50% - .45rem) !important;
+                width: calc(50% - .45rem) !important;
+                max-width: calc(50% - .45rem) !important; min-width: 0 !important;
+            }
+
+            /* Calendario: giorni normali scuri e tenui, così le uscite
+               (evidenziate dal CSS generato per data) saltano all'occhio. */
+            [data-testid="stHorizontalBlock"]:has(> :nth-child(7):last-child)
+                .stButton > button {
+                background: rgba(30,41,59,.72) !important; color: #cbd5e1 !important;
+                border: 1px solid rgba(148,163,184,.28) !important;
+                font-weight: 600 !important; box-shadow: none !important;
+            }
+            /* Navigazione mese: frecce leggibili, titolo centrato */
+            [data-testid="stHorizontalBlock"]:has(.st-key-param_cal_prec)
+                > [data-testid="column"]:nth-child(1),
+            [data-testid="stHorizontalBlock"]:has(.st-key-param_cal_prec)
+                > [data-testid="stColumn"]:nth-child(1),
+            [data-testid="stHorizontalBlock"]:has(.st-key-param_cal_prec)
+                > [data-testid="column"]:nth-child(3),
+            [data-testid="stHorizontalBlock"]:has(.st-key-param_cal_prec)
+                > [data-testid="stColumn"]:nth-child(3) {
+                flex: 0 0 27% !important; width: 27% !important; max-width: 27% !important;
+            }
+            [data-testid="stHorizontalBlock"]:has(.st-key-param_cal_prec)
+                > [data-testid="column"]:nth-child(2),
+            [data-testid="stHorizontalBlock"]:has(.st-key-param_cal_prec)
+                > [data-testid="stColumn"]:nth-child(2) {
+                flex: 1 1 auto !important; min-width: 0 !important;
+            }
+            [data-testid="stHorizontalBlock"]:has(.st-key-param_cal_prec) h4 {
+                text-align: center !important; font-size: 1.02rem !important;
+                margin: .35rem 0 !important; white-space: nowrap !important;
+            }
+            [data-testid="stHorizontalBlock"]:has(.st-key-param_cal_prec)
+                .stButton > button {
+                width: 100% !important; font-size: .86rem !important;
+                padding: .38rem .15rem !important;
+            }
         }
         </style>
         """,
@@ -936,11 +1055,14 @@ def nome_file_sicuro(titolo: str) -> str:
 # --- Sezioni (ex pagine, ora funzioni nello stesso file) -------------------
 
 def pagina_uscite() -> None:
-    col_titolo, col_foto = st.columns([3, 2])
-    with col_titolo:
-        titolo_sezione("🚴 Uscite da Intervals.icu", "panoramica, archivio, grafici e forma")
-    with col_foto:
-        mostra_foto_bici()
+    # Contenitore con chiave: su smartphone il CSS impila titolo e foto
+    # (foto sotto, a tutta larghezza) invece di schiacciarli affiancati.
+    with st.container(key="du_intestazione_uscite"):
+        col_titolo, col_foto = st.columns([3, 2])
+        with col_titolo:
+            titolo_sezione("🚴 Uscite da Intervals.icu", "panoramica, archivio, grafici e forma")
+        with col_foto:
+            mostra_foto_bici()
     def totali(df: pd.DataFrame) -> tuple[float, int, float, int]:
         if df.empty:
             return 0.0, 0, 0, 0
@@ -1363,19 +1485,46 @@ def pagina_uscite() -> None:
                 st.session_state["selected_activity_title"] = voce["principale_titolo"]
                 st.session_state["selected_activity_date"] = giorno_scelto.isoformat()
 
+        # Evidenziazione giorni con uscita su smartphone: CSS generato
+        # per le chiavi dei pulsanti di quei giorni (sfondo arancione,
+        # bordo chiaro, testo bianco in grassetto); il giorno selezionato
+        # ha sfondo blu e doppio bordo, distinto anche se è un'uscita.
+        # Classe ripetuta: alza la specificità sopra la regola base
+        # (giorni normali scuri) senza dover usare selettori fragili.
+        selettori_uscite = ", ".join(
+            f".st-key-param_cal_{d.isoformat()}" * 3 + " button"
+            for d in uscite_giorno)
+        regole_calendario = ""
+        if selettori_uscite:
+            regole_calendario += (
+                f"{selettori_uscite} {{ background: linear-gradient(160deg,#f97316,#c2410c) !important;"
+                " color: #ffffff !important; border: 2px solid #fdba74 !important;"
+                " font-weight: 800 !important;"
+                " box-shadow: 0 0 0 1px rgba(249,115,22,.45), 0 4px 10px rgba(0,0,0,.35) !important; }")
+        regole_calendario += (
+            f".st-key-param_cal_{giorno.isoformat()}" * 3 + " button {"
+            " background: linear-gradient(160deg,#2563eb,#1d4ed8) !important;"
+            " color: #ffffff !important; border: 2px solid #ffffff !important;"
+            " outline: 2px solid #f97316 !important; outline-offset: 1px;"
+            " font-weight: 800 !important; }")
+        st.markdown(
+            f"<style>@media (max-width: 768px) {{ {regole_calendario} }}</style>",
+            unsafe_allow_html=True)
+
         col_prec, col_titolo_cal, col_succ = st.columns([1, 3, 1])
-        if col_prec.button("⬅️ Mese prec.", key="param_cal_prec"):
+        if col_prec.button("⬅️ Prec.", key="param_cal_prec"):
             a, m = sposta_mese(anno_cal, mese_cal, -1)
             st.session_state["param_cal_mese"] = f"{a:04d}-{m:02d}"
             st.rerun()
         col_titolo_cal.markdown(
             f"#### 📅 {NOMI_MESI[mese_cal - 1]} {anno_cal}")
-        if col_succ.button("Mese succ. ➡️", key="param_cal_succ"):
+        if col_succ.button("Succ. ➡️", key="param_cal_succ"):
             a, m = sposta_mese(anno_cal, mese_cal, 1)
             st.session_state["param_cal_mese"] = f"{a:04d}-{m:02d}"
             st.rerun()
-        st.caption("🚴97 = giorno con uscita, 97 km quel giorno · 📍 = giorno selezionato · "
-                   "clicca un giorno per vedere i suoi parametri: se c'è un'uscita, "
+        st.caption("🟧 giorno arancione = uscita (km sotto il numero) · "
+                   "🟦 blu con bordo = giorno selezionato · "
+                   "clicca un giorno per i suoi parametri: se c'è un'uscita, "
                    "la pagina Mappa si prepara con quell'uscita senza aprirsi.")
         intestazioni = st.columns(7)
         for colonna, nome_giorno in zip(
@@ -1389,12 +1538,13 @@ def pagina_uscite() -> None:
                     continue
                 data_cella = date(anno_cal, mese_cal, numero_giorno)
                 voce = uscite_giorno.get(data_cella)
-                # Etichetta corta: su smartphone la cella è stretta, quindi
-                # numero sopra e 🚴km abbreviati sotto (km interi, senza
-                # la parola "km": la spiega la legenda qui sopra).
+                # Etichetta semplice e leggibile anche nella cella stretta
+                # dello smartphone: numero sopra, km interi sotto. Niente
+                # emoji ciclista (diventava un puntino illeggibile):
+                # l'uscita la evidenzia lo sfondo arancione del pulsante.
                 etichetta = str(numero_giorno)
                 if voce:
-                    etichetta = f"{numero_giorno}\n🚴{voce['km']:.0f}"
+                    etichetta = f"{numero_giorno}\n{voce['km']:.0f}km"
                 if data_cella == giorno:
                     etichetta = f"📍{etichetta}"
                 if voce:
